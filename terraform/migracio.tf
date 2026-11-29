@@ -40,3 +40,19 @@ removed {
   from = azuread_service_principal.argocd
   lifecycle { destroy = false }
 }
+
+# 6. hét: app of apps. A projekteket és az Application-öket már nem a Terraform
+# telepíti a clusterbe (helm_release), hanem a környezet GitHub-repójába írja,
+# és a gyökér-alkalmazás veszi át őket. A régi Helm-release-eket a Terraform
+# nem uninstallálja (az az Application-ök, és a finalizer miatt a mögöttük lévő
+# erőforrások törlését jelentené), csak elengedi; az Argo CD a gitből érkező,
+# azonos nevű leírókkal átveszi őket.
+removed {
+  from = helm_release.argocd_projects
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = helm_release.argocd_app
+  lifecycle { destroy = false }
+}

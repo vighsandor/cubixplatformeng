@@ -36,6 +36,10 @@ terraform {
       source  = "hashicorp/time"
       version = "0.14.2"
     }
+    github = {
+      source  = "integrations/github"
+      version = "6.13.0"
+    }
   }
 }
 
@@ -66,4 +70,11 @@ provider "helm" {
       ]
     }
   }
+}
+
+# A környezet Argo CD-repóját (argocd-repo.tf) kezeli. A tokent a GITHUB_TOKEN
+# környezeti változóból veszi: a pipeline-ban ez a TERRAFORM_GITHUB_TOKEN
+# secret, helyben például: export GITHUB_TOKEN=$(gh auth token)
+provider "github" {
+  owner = var.github_owner
 }

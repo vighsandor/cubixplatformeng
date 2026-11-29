@@ -1,11 +1,12 @@
 # -----------------------------------------------------------------------------
 # Ingress controller: Traefik – Argo CD Application (platform projekt)
-# A telepítést az Argo CD végzi (argocd.tf: helm_release.argocd_app["traefik"]).
+# A leíró a környezet Argo CD-repójába kerül (argocd-repo.tf: apps/traefik.yaml).
 # -----------------------------------------------------------------------------
 
 locals {
   app_traefik = {
     project   = local.argocd_project_platform
+    wave      = "0"
     namespace = "ingress-controller"
     repo_url  = "https://traefik.github.io/charts"
     chart     = "traefik"

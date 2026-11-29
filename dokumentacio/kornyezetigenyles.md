@@ -1,15 +1,15 @@
-# Környezetigénylési folyamat – Project X miniplatform (pipeline + Terraform + Argo CD)
+# Környezetigénylési folyamat – Project X miniplatform (pipeline + Terraform + Argo CD, GitOps)
 
 Ebben a dokumentumban leírom, hogyan működik nálam az új futtatókörnyezetek igénylése és kiszolgálása. Két nézőpontot rögzítek:
 
 1. **A fejlesztői oldal:** mit kell tennie egy fejlesztőnek, ha új környezetet szeretne kapni (3. fejezet).
 2. **Az üzemeltetői oldal:** mit csinálok én platform engineerként, amikor beérkezik egy igénylés (4. fejezet).
 
-A folyamat alapja a `project-x` **sandbox** (`sbx`) és **dev** környezet. Ezeket először kézzel (ClickOps) építettem fel, aztán Terraform-kódba ültettem át, a 4.0-s verzióban pedig **a kód már csak GitHub Actions pipeline-ból fut**. Az 5.0-s verziótól a Kubernetesen belüli komponenseket **Argo CD** telepíti és tartja folyamatosan a kívánt állapotban. Egy környezet igénylése ma egy **pull request**: a fejlesztő leírja a kívánt környezetet, a pipeline megmutatja, mi fog történni, és a merge után létre is hozza.
+A folyamat alapja a `project-x` **sandbox** (`sbx`) és **dev** környezet. Ezeket először kézzel (ClickOps) építettem fel, aztán Terraform-kódba ültettem át, a 4.0-s verzióban pedig **a kód már csak GitHub Actions pipeline-ból fut**. Az 5.0-s verziótól a Kubernetesen belüli komponenseket **Argo CD** telepíti és tartja folyamatosan a kívánt állapotban, a 6.0-tól pedig **GitOps** módon: az Argo CD a leírókat a környezet saját GitHub-repójából veszi (app of apps), a clusterbe közvetlenül csak az Argo CD és a gyökér-alkalmazás kerül. Egy környezet igénylése ma egy **pull request**: a fejlesztő leírja a kívánt környezetet, a pipeline megmutatja, mi fog történni, és a merge után létre is hozza.
 
 **Az alap DNS-zónám:** `vighsandor.az.cubix-pe.hu`. Minden környezet ez alá kap saját alzónát.
 
-**A repó:** <https://github.com/vighsandor/cubixplatformeng>. A fő ág a `platformeng-w3`. Az 5. heti állapot tagje `week5-argocd-basics`, a 4. hetié `week4-pipeline-tf`.
+**A repó:** <https://github.com/vighsandor/cubixplatformeng>. A fő ág a `platformeng-w3`. A 6. heti állapot tagje `week6-gitops`, az 5. hetié `week5-argocd-basics`, a 4. hetié `week4-pipeline-tf`.
 
 ### Változásnapló
 
@@ -20,6 +20,7 @@ A folyamat alapja a `project-x` **sandbox** (`sbx`) és **dev** környezet. Ezek
 | 3.0 | Infrastructure as Code: az Azure- és Entra ID-erőforrások Terraformból, környezetenként külön kódkönyvtárban és state-tel; a Kubernetesen belüli rész még kézi Helm |
 | **4.0** | **Pipeline és teljes IaC.** A Terraform GitHub Actionsből fut (pull requestre `fmt` + `validate` + `plan`, a fő ágra merge után `apply`), a GitHub titok nélkül, workload identity federationnel jelentkezik be az Azure-ba. A fő ágat ruleset védi. **A környezetigénylés egy pull request** (3. fejezet). A Kubernetesen belüli komponenseket (Traefik, External DNS, cert-manager, ClusterIssuer, demóalkalmazás) is a Terraform telepíti. Egy kód, több környezet: **Terraform workspace-ek** és környezetenkénti `tfvars`, workspace-védelemmel. Az Entra ID-csoportok külön fájlba kerültek, a tagokat név és UPN alapján adom meg (a Terraform keresi ki az object ID-t), és magam is tagja vagyok minden csoportnak, hogy a jogosultságok működés közben is látszódjanak. |
 | **5.0** | **Argo CD (GitOps-alapok).** A Terraform közvetlenül már csak az Argo CD-t telepíti (Helm). A platformkomponensek (Traefik, External DNS, cert-manager, ClusterIssuer) és a demóalkalmazás **Argo CD Application-ök**, amelyeket a Terraform hoz létre a `bedag/raw` charttal. Két Argo CD-projekt: **platform** (közös infrastruktúra) és **product** (a fejlesztők alkalmazásai). Minden Application **AutoSync** (prune + selfHeal) és **finalizer** beállítással fut, és Terraform-szinten az Argo CD-től és a projektektől függ. Az Argo CD-be **Entra ID-fiókkal** lehet belépni (OIDC, titok nélkül, workload identityvel), a jogosultságot a környezet Entra ID-csoportjai adják; a helyi admin fiók ki van kapcsolva. **A 4. heti visszajelzések alapján:** nincs külön igénylőlap, az igénylés minden adata (igénylő, csapat, indoklás, jóváhagyó) a környezet `tfvars` fájljának `request` blokkjába került, a Terraform ellenőrzi és a state-ben is rögzíti (`terraform_data.request`); merge után **először csak a sandbox** frissül, a többi környezet csak annak sikere után és **kézi jóváhagyással** (GitHub environment: `promotion`). |
+| **6.0** | **GitOps: app of apps.** Környezetenként egy GitHub-repó (`<projekt>-<env>-argocd-resources`), amelybe a Terraform commitolja az Argo CD leíróit (projektek, Application-ök). A clusterbe a Terraform közvetlenül csak az Argo CD-t és a **gyökér-alkalmazást** (`cluster-root-app`) telepíti; minden mást az Argo CD a repóból vesz. Minden változás egy commit, egy revert-tel visszaállítható. A colors demóalkalmazás színe (`demo_app_color`) `tfvars`-ból állítható. **Az 5. heti visszajelzések alapján:** a fejlesztők joga az AppProject szerepköreiben van (projektenként skálázható); a product projekt semmilyen cluster-szintű erőforrást nem kezel, a namespace-eit a platform adja (`product_namespaces`); a `sourceRepos` mindkét projektben `*`; az Argo CD-hez nem kell service principal (Enterprise application), ezért a Terraform nem is hoz létre. |
 
 **A dokumentumban használt változók:**
 
@@ -46,6 +47,7 @@ Minden igényelt környezet egy **önálló, minimális, de teljes értékű AKS
 | HTTP(S) belépési pont | Traefik ingress controller Azure Load Balancerrel; minden HTTP kérést HTTPS-re irányít át |
 | Névfeloldás | Saját Azure DNS alzóna: `<projekt>.<env>.vighsandor.az.cubix-pe.hu`. A rekordokat az External DNS automatikusan létrehozza az Ingress-erőforrások alapján. |
 | TLS-tanúsítvány | cert-manager, Let's Encrypt `ClusterIssuer` (`letsencrypt`) |
+| GitOps | A környezet Kubernetesen belüli kívánt állapota egy git-repóban van (`<projekt>-<env>-argocd-resources`): minden változás egy commit, a története visszakereshető, és egy revert-tel visszaállítható. Az Argo CD a repót folyamatosan követi (pull), és a clustert hozzá igazítja. |
 | Folyamatos telepítés (CD) | Argo CD: `https://argocd.<projekt>.<env>.vighsandor.az.cubix-pe.hu`. Folyamatosan összeveti a kívánt és a valós állapotot, az eltérést (drift) megmutatja és automatikusan visszaállítja. A fejlesztők a **product** projektben saját alkalmazást is telepíthetnek vele. |
 | Bejelentkezés az Argo CD-be | Entra ID-fiókkal (*LOG IN VIA ENTRA ID*), a jog a környezet csoportjaiból jön; jelszót nem kell kimásolni egyetlen secretből sem |
 | Gépi identitás | Workload identity federation: a clusterben futó platformkomponensek (External DNS, Argo CD), és a pipeline is titkos kulcs nélkül érik el az Azure-t és az Entra ID-t |
@@ -89,7 +91,8 @@ Minden erőforrás nevébe beleteszem a **projekt** és a **környezet** jelét,
 | Managed identity (AKS) | `<projekt>-<env>-aks` | `project-x-sbx-aks` | `project-x-dev-aks` | `azurerm_user_assigned_identity.aks` |
 | Managed identity (External DNS) | `<projekt>-<env>-externaldns` | `project-x-sbx-externaldns` | `project-x-dev-externaldns` | `azurerm_user_assigned_identity.external_dns` |
 | Federated credential (External DNS) | `external-dns` | `external-dns` | `external-dns` | `azurerm_federated_identity_credential.external_dns` |
-| Entra ID-alkalmazás (Argo CD SSO) | `<projekt>-<env>-argocd` | `project-x-sbx-argocd` | `project-x-dev-argocd` | `azuread_application.argocd` (+ federated credential `argocd-server`; a tenantbeli példányt, az *Enterprise application*-t az Entra ID az első belépéskor hozza létre) |
+| Entra ID-alkalmazás (Argo CD SSO) | `<projekt>-<env>-argocd` | `project-x-sbx-argocd` | `project-x-dev-argocd` | `azuread_application.argocd` (+ federated credential `argocd-server`; service principal nem kell hozzá) |
+| GitHub-repó (Argo CD leírók) | `<projekt>-<env>-argocd-resources` | `project-x-sbx-argocd-resources` | `project-x-dev-argocd-resources` | `github_repository.argocd_resources` (+ `github_repository_file.argocd`) |
 | Resource group (DNS) | `<projekt>-<env>-dns` | `project-x-sbx-dns` | `project-x-dev-dns` | `azurerm_resource_group.dns` |
 | DNS alzóna | `<projekt>.<env>.vighsandor.az.cubix-pe.hu` | `project-x.sbx.…` | `project-x.dev.…` | `azurerm_dns_zone.env` |
 | NS-delegáció a szülőzónában | `<projekt>.<env>` | `project-x.sbx` | `project-x.dev` | `azurerm_dns_ns_record.delegation` |
@@ -104,6 +107,7 @@ Minden erőforrás nevébe beleteszem a **projekt** és a **környezet** jelét,
 | DNS-zóna | `vighsandor.az.cubix-pe.hu` | a szülőzóna; a környezetek ide delegálnak |
 | Storage account + container | `platencbvighsandor` / `tfstate` | a Terraform state |
 | Managed identity | `github-repos` | **a pipeline identitása** (4.2) |
+| GitHub-secret | `TERRAFORM_GITHUB_TOKEN` | a Terraform github providerének tokenje: ezzel hozza létre és írja a környezetek Argo CD-repóit (4.2) |
 
 > Az Argo CD Entra ID-alkalmazása környezetenként külön van, mert a visszahívási cím (`https://argocd.<projekt>.<env>…/auth/callback`) és a workload identity federation (a cluster OIDC-kibocsátója) is környezetfüggő.
 
@@ -112,39 +116,42 @@ Minden erőforrás nevébe beleteszem a **projekt** és a **környezet** jelét,
 | Csoport | Minta | Tagok (`tfvars`) | Szerepkörök a clusteren | Argo CD-szerepkör |
 |---|---|---|---|---|
 | Platformadminok | `<projekt>-<env>-platform-admins` | `platform_admins` (én) + `platform_admin_service_principals` (a pipeline: `github-repos`) | Azure Kubernetes Service **RBAC Cluster Admin**, **Cluster User Role**; a pipeline identitása ezen felül közvetlenül is RBAC Cluster Admin (4.3) | `role:admin` |
-| Fejlesztők (írás) | `<projekt>-<env>-developers` | `developers` | Azure Kubernetes Service **RBAC Writer**, **Cluster User Role** | `role:developer`: mindent lát, a **product** projektben alkalmazást hozhat létre, módosíthat, szinkronizálhat, törölhet, és láthatja a logokat |
+| Fejlesztők (írás) | `<projekt>-<env>-developers` | `developers` | Azure Kubernetes Service **RBAC Writer**, **Cluster User Role** | globálisan `role:readonly`; a **product** projektben a projekt `developer` szerepköre: alkalmazást hozhat létre, módosíthat, szinkronizálhat, törölhet, és láthatja a logokat |
 | Olvasók | `<projekt>-<env>-readers` | `readers` | Azure Kubernetes Service **RBAC Reader**, **Cluster User Role** | `role:readonly` |
 
-Az Argo CD a belépéskor kapott Entra ID-tokenben lévő csoport-azonosítók (`groups` claim) alapján dönt; a csoportok object ID-ját a Terraform írja be az Argo CD RBAC-beállításába (`policy.csv`). Aki egyik csoportnak sem tagja, be tud lépni, de semmit nem lát (`policy.default` üres).
+Az Argo CD a belépéskor kapott Entra ID-tokenben lévő csoport-azonosítók (`groups` claim) alapján dönt; a csoportok object ID-ját a Terraform írja be. A globális szerepköröket (admin, olvasás) az Argo CD RBAC-beállítása (`policy.csv`) adja, a projekthez kötött írási jogot pedig az AppProject `roles` mezője (`proj:product:developer`, a fejlesztők csoportjával). Így egy újabb product projekt a saját csapatának adhat jogot, a globális beállításhoz nem kell nyúlni. Aki egyik csoportnak sem tagja, be tud lépni, de semmit nem lát (`policy.default` üres).
 
 A tagokat **név → UPN** párokkal adom meg (pl. `vighsandor = "…@….onmicrosoft.com"`), az object ID-t a Terraform keresi ki (`data "azuread_user"`). A plan így ember által olvasható nevet mutat (`azuread_group_member.env["developers/vighsandor"]`), és a `tfvars` önmagában is dokumentálja, ki milyen jogot kapott. Magam mindhárom csoportnak tagja vagyok, hogy a jogosultságok működését (írás, olvasás) a saját fiókommal is ellenőrizni tudjam.
 
 ### 2.4 Kubernetes-objektumok
 
-**A Terraform közvetlen Helm-telepítései** (`helm_release`, az `argocd` namespace-ben):
+**A Terraform közvetlenül a clusterbe** (`helm_release`, az `argocd` namespace-ben) csak két dolgot telepít:
 
 | Mit | Helm release | Chart (verzió) |
 |---|---|---|
 | Argo CD | `argocd` | `argo-cd` (10.18.2, Argo CD v3.6) |
-| Argo CD-projektek: `platform`, `product` (`AppProject`) | `argocd-projects` | `bedag/raw` (2.0.2) |
-| Egy Argo CD Application komponensenként | `argocd-app-<alkalmazás>` | `bedag/raw` (2.0.2) |
+| A gyökér-alkalmazás (`cluster-root-app`, app of apps) | `cluster-root-app` | `bedag/raw` (2.0.2) |
 
-**Az Argo CD Application-ök** (a neve megegyezik a 4. heti Helm-release nevével, lásd 4.3):
+**A környezet Argo CD-repójába** (`<projekt>-<env>-argocd-resources`, `apps/` könyvtár) a Terraform commitolja (`github_repository_file`):
 
-| Komponens | Application | Projekt | Cél-namespace | Forrás (verzió) |
-|---|---|---|---|---|
-| Ingress controller | `traefik` | `platform` | `ingress-controller` | `traefik` (41.2.0) |
-| DNS-automatizmus | `external-dns` | `platform` | `external-dns` | `external-dns` (1.20.0) |
-| Tanúsítványkezelés | `cert-manager` | `platform` | `cert-manager` | `cert-manager` (v1.19.4) |
-| Let's Encrypt ClusterIssuer | `cluster-issuer` | `platform` | `cert-manager` | `bedag/raw` (2.0.2) |
-| Demóalkalmazás | `colors` | `product` | `colors` | `oci://docker.io/ecklm/colors-demo-app` (1.0.0) |
+| Fájl | Mi | Projekt | Cél-namespace | Forrás (verzió) | Hullám |
+|---|---|---|---|---|---|
+| `project-platform.yaml` | AppProject `platform` | – | – | – | -2 |
+| `project-product.yaml` | AppProject `product` | – | – | – | -2 |
+| `product-namespaces.yaml` | Application: a product-alkalmazások namespace-ei | `platform` | (cluster-szintű) | `bedag/raw` (2.0.2) | -1 |
+| `traefik.yaml` | Application: ingress controller | `platform` | `ingress-controller` | `traefik` (41.2.0) | 0 |
+| `external-dns.yaml` | Application: DNS-automatizmus | `platform` | `external-dns` | `external-dns` (1.20.0) | 0 |
+| `cert-manager.yaml` | Application: tanúsítványkezelés | `platform` | `cert-manager` | `cert-manager` (v1.19.4) | 0 |
+| `cluster-issuer.yaml` | Application: Let's Encrypt ClusterIssuer | `platform` | `cert-manager` | `bedag/raw` (2.0.2) | 0 |
+| `colors.yaml` | Application: demóalkalmazás | `product` | `colors` | `oci://docker.io/ecklm/colors-demo-app` (1.0.0) | 0 |
 
 **Az Argo CD-projektek:**
 
-| Projekt | Mire való | Források | Cél-namespace-ek | Cluster-szintű erőforrás |
-|---|---|---|---|---|
-| `platform` | a közös infrastruktúra | a négy platform-chart repója | `ingress-controller`, `external-dns`, `cert-manager`, `kube-system` | bármi (CRD, ClusterRole, webhook, IngressClass, ClusterIssuer) |
-| `product` | a fejlesztők alkalmazásai | `oci://docker.io/ecklm/*`, `https://github.com/vighsandor/*` | bármelyik, **kivéve** a platform namespace-eit és az `argocd`-t | csak `Namespace` |
+| Projekt | Mire való | `sourceRepos` | Cél-namespace-ek | Cluster-szintű erőforrás | Projektszerepkör |
+|---|---|---|---|---|---|
+| `default` | csak a gyökér-alkalmazás | (alapértelmezett) | `argocd` | – | – |
+| `platform` | a közös infrastruktúra | `*` | `ingress-controller`, `external-dns`, `cert-manager`, `kube-system`, a product-namespace-ek | bármi (CRD, ClusterRole, webhook, IngressClass, ClusterIssuer, Namespace) | – |
+| `product` | a fejlesztők alkalmazásai | `*` | bármelyik, **kivéve** a platform namespace-eit és az `argocd`-t | **semmi** | `developer` (a fejlesztők csoportja) |
 
 **Hálózati tervezés:** minden környezet saját, át nem fedő `/12` VNet-tartományt kap, hogy egy későbbi peering ne igényeljen újraépítést. A Kubernetes service-tartomány (`10.0.0.0/16`, DNS IP: `10.0.0.10`) clusteren belüli, ezért minden környezetben ugyanaz.
 
@@ -252,8 +259,12 @@ kubectl get nodes
 
 Az alkalmazásod Argo CD Application-ként telepítsd a **product** projektbe. Így az Argo CD folyamatosan figyeli: ha valaki kézzel elállít valamit, visszaállítja, és a felületen látod az alkalmazás összes erőforrását, logját és eseményét.
 
+**Előfeltétel: a namespace.** A product projekt cluster-szintű erőforrást, így namespace-t sem hozhat létre; a namespace-eket a platform adja. Új alkalmazáshoz kérd a namespace-t pull requestben: a környezeted `tfvars` fájljában a `product_namespaces` listába kerül (pl. `product_namespaces = ["colors", "<app>"]`). A merge után az Argo CD `product-namespaces` alkalmazása létrehozza.
+
+> **GitOps:** a legjobb, ha az Application leíróját a saját git-repódban tartod, és onnan alkalmazod (vagy egy saját „app of apps” gyökérrel). A felületen összekattintott alkalmazás működik, de nincs mögötte verziókezelt leíró.
+
 **A) Az Argo CD felületén:** *+ NEW APP* →
-- *Application Name*: `<app>`, *Project Name*: **`product`**, *Sync Policy*: *Automatic* (*Prune Resources*, *Self Heal* bekapcsolva), *Sync Options*: *Auto-Create Namespace*;
+- *Application Name*: `<app>`, *Project Name*: **`product`**, *Sync Policy*: *Automatic* (*Prune Resources*, *Self Heal* bekapcsolva); az *Auto-Create Namespace* maradjon kikapcsolva (a namespace-t a platform adja);
 - *Source*: a chart (pl. `oci://…` vagy egy Helm-repó) és a verziója;
 - *Destination*: *Cluster URL* `https://kubernetes.default.svc`, *Namespace* `<app>`;
 - *Helm* → *Values*: a host és az annotáció (lent).
@@ -284,10 +295,9 @@ spec:
             cert-manager.io/cluster-issuer: letsencrypt
   syncPolicy:
     automated: { enabled: true, prune: true, selfHeal: true }
-    syncOptions: [CreateNamespace=true]
 ```
 
-> A product projekt nem engedi a platform namespace-eit (`argocd`, `kube-system`, `ingress-controller`, `external-dns`, `cert-manager`) célként, és cluster-szintű erőforrásból csak namespace-t hozhat létre. Ha más forrásrepóra van szükséged, kérd pull requestben.
+> A product projekt nem engedi a platform namespace-eit (`argocd`, `kube-system`, `ingress-controller`, `external-dns`, `cert-manager`) célként, és cluster-szintű erőforrást (namespace-t sem) nem hozhat létre.
 
 Az alkalmazás Ingress-erőforrásán két dolgot kell beállítanod:
 
@@ -309,7 +319,9 @@ Mindegyik ugyanúgy megy, mint az igénylés: egy pull request a környezeted `t
 |---|---|
 | Új csapattag / kilépő tag | sor hozzáadása / törlése a `developers` vagy `readers` térképben |
 | Meghosszabbítás | `expires` |
-| Más méret | `node_vm_size`, `node_count` (indoklással a PR-ban) |
+| Más méret | `node_vm_size`, `node_count` (indoklás: `request.size_reason`) |
+| Namespace egy új product-alkalmazásnak | `product_namespaces` |
+| A colors demóalkalmazás színe | `demo_app_color` (`blue`, `red`, `green`, `yellow`, `orange`, `purple`) |
 | Megszüntetés | jelezd a PR-ban „Megszüntetés” típussal; a lebontást én végzem (4.8) |
 
 Új hosztnévhez és saját alkalmazáshoz nem kell pull request: elég egy Argo CD Application a product projektben (3.6).
@@ -364,12 +376,14 @@ Ez a fejezet az én futtatókönyvem. Minden lépésnél leírom, mit csinálok,
                                                                              ├─ Directory Readers (Entra)
                                                                              ├─ Application Developer (Entra)
                                                                              └─ AKS RBAC Cluster Admin (közvetlenül)
-                                                                                │
- AKS (környezetenként)                                                          ▼
+                         TERRAFORM_GITHUB_TOKEN ──► GitHub: <projekt>-<env>-argocd-resources (apps/*.yaml)
+                                                                                │       ▲
+ AKS (környezetenként)                                                          ▼       │ pull
  ┌───────────────────────────────────────────────────────────────────────────────────────┐
- │ namespace argocd:  Argo CD (helm_release)   AppProject: platform, product              │
- │                    Application-ök (helm_release + bedag/raw):                           │
- │                      platform: traefik, external-dns, cert-manager, cluster-issuer      │
+ │ namespace argocd:  Argo CD (helm_release)   cluster-root-app (helm_release) ──────────┘ │
+ │                    a repóból: AppProject platform, product;                            │
+ │                      platform: product-namespaces, traefik, external-dns,             │
+ │                                cert-manager, cluster-issuer                            │
  │                      product:  colors                                                   │
  │        │ AutoSync + selfHeal, folyamatos összevetés                                     │
  │        ▼                                                                                │
@@ -395,12 +409,13 @@ Ez a fejezet az én futtatókönyvem. Minden lépésnél leírom, mit csinálok,
 │   ├── aks.tf           # AKS, a cluster identitása, a csoportok jogai, RBAC-várakozás
 │   ├── entra.tf         # Entra ID-csoportok és tagjaik (név -> UPN -> object ID)
 │   ├── dns.tf           # alzóna, NS-delegáció
-│   ├── argocd.tf        # Argo CD, Entra ID-belépés, projektek, Application-ök
+│   ├── argocd.tf        # Argo CD, Entra ID-belépés, a gyökér-alkalmazás (app of apps)
+│   ├── argocd-repo.tf   # a környezet Argo CD-repója: projektek, Application-ök (GitOps)
 │   ├── external-dns.tf  # External DNS: identitás, federáció, jog és az Application leírása
 │   ├── ingress.tf       # Traefik (Application)
 │   ├── cert-manager.tf  # cert-manager és a Let's Encrypt ClusterIssuer (Application-ök)
 │   ├── demo-app.tf      # colors demóalkalmazás (Application, product projekt)
-│   ├── migracio.tf      # átállás a 4. heti helm_release-ekről (removed blokkok)
+│   ├── migracio.tf      # átállás futó környezetben (removed blokkok)
 │   ├── outputs.tf
 │   └── environments/
 │       ├── sbx.tfvars, dev.tfvars, ...  # környezetenként egy fájl = egy igénylés
@@ -410,8 +425,9 @@ Ez a fejezet az én futtatókönyvem. Minden lépésnél leírom, mit csinálok,
 │   ├── tf.sh                   # helyi futtatás hibakereséshez
 │   ├── jovahagyas.sh           # a sandbox utáni környezetek továbbvitelének jóváhagyása
 │   ├── lebontas.sh             # környezetek lebontása a destroy pipeline-nal
-│   └── segedscript-futtatas.sh # a segédscript futtatása, kimenet Markdownba
-├── kimenetek/           # a segédscript kimenete (erőforráslista)
+│   ├── segedscript-futtatas.sh # a segédscript futtatása, kimenet Markdownba
+│   └── argocd-repo-export.sh   # a környezet Argo CD-repójának exportja
+├── kimenetek/           # a segédscript kimenete, az Argo CD-repó exportja
 └── dokumentacio/        # ez a leírás
 ```
 
@@ -436,7 +452,7 @@ az login
 | **Storage Blob Data Contributor** a `platencbvighsandor` storage accounton | a state olvasása, írása, zárolása (az Owner adat-jogot nem ad) |
 | **Groups Administrator** Entra ID-szerepkör | Entra ID-csoportok létrehozása és a tagság kezelése |
 | **Directory Readers** Entra ID-szerepkör | a felhasználók kikeresése UPN alapján (`data "azuread_user"`) és a saját service principalja kikeresése |
-| **Application Developer** Entra ID-szerepkör (5. hét) | az Argo CD Entra ID-alkalmazásának (app registration) létrehozása. A létrehozó automatikusan tulajdonos lesz, így a federated credentialt is ő kezeli; más alkalmazáshoz nem nyúlhat. A service principalt (Enterprise application) ezzel a szerepkörrel nem tudja kezelni (403), ezért azt az Entra ID hozza létre az első belépéskor, és az alkalmazással együtt törli |
+| **Application Developer** Entra ID-szerepkör (5. hét) | az Argo CD Entra ID-alkalmazásának (app registration) létrehozása. A létrehozó automatikusan tulajdonos lesz, így a federated credentialt is ő kezeli; más alkalmazáshoz nem nyúlhat. Service principal nem kell az Argo CD-hez, így ehhez sem kell több jog |
 
 > Az Azure-szerepkörök (Owner, Blob Data Contributor) és az Entra ID-szerepkörök (Groups Administrator, Directory Readers, Application Developer) két külön világ: az előbbiek az Azure-erőforrásokra, az utóbbiak a címtárra (felhasználók, csoportok) adnak jogot. Az Entra ID-szerepkörök kiosztásához Global Administrator vagy Privileged Role Administrator jog kell.
 
@@ -447,11 +463,13 @@ gh auth login
 ./bootstrap/02-github-repo.sh secrets          # AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
 ./bootstrap/02-github-repo.sh default-branch   # a platformeng-w3 legyen az alapértelmezett ág
 ./bootstrap/02-github-repo.sh environments     # "promotion" environment: kötelező jóváhagyó (én), csak a fő ágról
+./bootstrap/02-github-repo.sh github-token     # TERRAFORM_GITHUB_TOKEN: a környezetek Argo CD-repóihoz (6. hét)
 # ... az első sikeres pipeline-futás után:
 ./bootstrap/02-github-repo.sh ruleset
 ```
 
 - **Secretek:** a három érték azonosító, nem jelszó. Secretként azért tárolom őket, hogy ne kelljen a workflow-ba égetni, és máshol is ugyanígy használható legyen.
+- **`TERRAFORM_GITHUB_TOKEN` (6. hét):** a Terraform github providere ezzel hozza létre, írja és lebontáskor törli a környezetek Argo CD-repóit. A GitHub Actions saját `GITHUB_TOKEN`-je erre nem jó, mert csak a futó repóhoz ad jogot, új repót nem hozhat létre. Fine-grained tokent használok, lejárattal: *Repository access: All repositories* (a később létrejövő repókra is kell), *Administration: Read and write* (repó létrehozása, törlése) és *Contents: Read and write* (a leírók commitolása). A script a mentés előtt ellenőrzi, hogy a token érvényes-e. Lejárat előtt ugyanezzel a paranccsal cserélem.
 - **`promotion` environment:** a sandbox utáni környezetek apply-ja ebben fut. A GitHub ilyenkor megállítja a jobot, amíg egy kijelölt jóváhagyó (én) jóvá nem hagyja (*Review deployments*), és csak a `platformeng-w3` ágról enged telepíteni. (Privát repónál a kötelező jóváhagyó a GitHub fizetős csomagjaiban érhető el; ingyenes csomagban a sorrend ettől még megmarad.)
 - **Alapértelmezett ág:** a kézzel indítható workflow-k (pl. a lebontás) csak az alapértelmezett ágon lévő workflow-fájlból indíthatók, és a pull requestek is ezt kínálják fel célágnak.
 - **Ruleset** a `platformeng-w3` ágon (*Settings* → *Rules* → *Rulesets*):
@@ -495,11 +513,33 @@ resource "terraform_data" "workspace_guard" {
 - **Várakozás az RBAC-ra:** új környezetnél a csoporttagság és az AKS-szerepkör néhány perc alatt lép életbe. A Helm-telepítések egy `time_sleep` (180 s) után indulnak, különben az első futás 403-at kapna.
 - **Sorrend:** a Terraform a függőségek alapján rendezi: AKS → szerepkörök → várakozás → Argo CD → projektek → Application-ök. Az Application-ök egymás közti sorrendjét már az Argo CD kezeli (4.3.1).
 
-#### 4.3.1 Argo CD (`argocd.tf`)
+#### 4.3.1 Argo CD és GitOps (`argocd.tf`, `argocd-repo.tf`)
 
 **Telepítés.** Az Argo CD-t a Terraform `helm_release`-zel telepíti (`argo-cd` chart). A felülete a `https://argocd.<projekt>.<env>.vighsandor.az.cubix-pe.hu` címen érhető el: Ingress (Traefik), DNS-rekord (External DNS) és tanúsítvány (cert-manager) ugyanúgy, mint bármely alkalmazásnál. A TLS-t a Traefik zárja le, ezért az `argocd-server` HTTP-n fut mögötte (`server.insecure`). A Dex nincs telepítve, mert az Argo CD közvetlenül az Entra ID-hoz fordul.
 
-**Application-ök Terraformból.** Egy Argo CD Application is csak egy Kubernetes-erőforrás (CRD), ugyanaz, amit a felületen összekattintva az Argo CD maga is létrehoz. A Terraform ezeket a `bedag/raw` charttal hozza létre az `argocd` namespace-ben (az Argo CD alapértelmezetten csak innen olvassa az Application-öket). Komponensenként egy `helm_release.argocd_app["<név>"]`: így a plan-ben komponensenként látszik a változás. A komponensek leírása a saját fájljukban van (`local.app_traefik`, `local.app_external_dns` …), azonos szerkezetben; az `argocd.tf` alakítja őket egységes Application-ökké. A Helm-értékeket `valuesObject`-ként adom át (a legmagasabb precedenciájú forma a `parameters` után), így azok struktúrát kapnak, nem egy nagy szöveget.
+**GitOps: app of apps (6.0).** Egy Argo CD Application is csak egy Kubernetes-erőforrás, így az Argo CD a saját Application-jeit is kezelheti. A Terraform a clusterbe közvetlenül csak a **gyökér-alkalmazást** teszi (`helm_release.root_app` → `cluster-root-app`); ez a környezet GitHub-repójának `apps/` könyvtárát követi. Minden más leírót – a projekteket és az Application-öket – a Terraform ebbe a repóba commitolja (`argocd-repo.tf`, `github_repository_file.argocd`), az Argo CD pedig onnan veszi.
+
+```
+ Terraform (pipeline)                    GitHub                                   AKS (argocd namespace)
+ ────────────────────                    ──────                                   ──────────────────────
+ helm_release.argocd  ─────────────────────────────────────────────────────────► Argo CD
+ helm_release.root_app ────────────────────────────────────────────────────────► cluster-root-app ──┐
+ github_repository_file ─► <projekt>-<env>-argocd-resources/apps/*.yaml ◄── figyeli (pull) ─────────┘
+                             project-platform, project-product,                       │ létrehozza
+                             product-namespaces, traefik, external-dns,               ▼
+                             cert-manager, cluster-issuer, colors          AppProject-ek, Application-ök ─► erőforrások
+```
+
+- **Miért jó ez?** A környezet Kubernetesen belüli kívánt állapota verziókezelt: minden változás egy commit a repóban (ki, mikor, mit), a történet visszakereshető, és egy `git revert` (a Terraform-repóban, pull requesttel) visszaállítja. Az Argo CD a repót követi (pull-modell), és a clustert folyamatosan hozzá igazítja (continuous reconciliation): ez a négy GitOps-alapelv (deklaratív, verziózott és változtathatatlan, automatikusan húzott, folyamatosan egyeztetett).
+- **Egy forrás.** A repót kizárólag a Terraform írja (a pipeline-ból); kézzel nem módosítom, mert a következő futás visszaírja. A leírók Terraform-változókból készülnek (pl. az External DNS identitásának Client ID-ja), így nem kell semmit kézzel kimásolni.
+- **A repó nyilvános.** Titok nincs benne (csak azonosítók), és így az Argo CD-nek nem kell hozzá hitelesítés. A pipeline egy külön tokennel (`TERRAFORM_GITHUB_TOKEN`, 4.2) hozza létre és írja; a GitHub Actions saját tokenje erre nem jó, mert csak a futó repóhoz ad jogot.
+- **Sorrend: szinkronizálási hullámok** (`argocd.argoproj.io/sync-wave`): előbb a projektek (-2), aztán a product-namespace-ek (-1), végül az alkalmazások (0). A többit az újrapróbálás rendezi (pl. a ClusterIssuer a cert-manager CRD-jére vár).
+- **A gyökér a `default` projektben van**, mert a `platform` és a `product` projekt is gitből jön, a gyökér létrehozásakor tehát még nem léteznek. A `default` projektben csak a gyökér van.
+- **Biztosítékok** (a GitOps veszélye, hogy ami a gitből eltűnik, az a clusterből is törlődik): az AppProject-eken `Prune=false` (egy véletlenül törölt projektfájl nem viszi magával a projekt összes alkalmazását), a product-namespace-eken `Delete=false` (egy namespace törlése mindent vinne, ami benne van). Terraform-oldalon a `lifecycle { prevent_destroy = true }` lenne a megfelelő biztosíték; ezt nem használom, mert a környezetekben nincs pótolhatatlan adat (stateless alkalmazások, a leírók gitben vannak), és a környezetek lebontása a rendes életciklus része. Egy adatbázist vagy perzisztens tárolót tartalmazó környezetben erre és az Azure resource lockokra is szükség lenne.
+
+**A product-namespace-ek a platformtól.** A product projekt semmilyen cluster-szintű erőforrást nem kezelhet. A `CreateNamespace=true` szinkronopció viszont a namespace-t is az alkalmazás projektjének jogosultságával hozná létre (az Argo CD a létrehozandó namespace-t is a projekt `clusterResourceWhitelist`-jén ellenőrzi), ezért a product-alkalmazások namespace-eit a platform adja: a `product_namespaces` változóból a `product-namespaces` alkalmazás (platform projekt) hozza létre őket.
+
+**A komponensek leírása.** A komponensek a saját fájljukban vannak (`local.app_traefik`, `local.app_external_dns` …), azonos szerkezetben; az `argocd-repo.tf` alakítja őket egységes Application-ökké. A Helm-értékeket `valuesObject`-ként adom át (a legmagasabb precedenciájú forma a `parameters` után), így azok struktúrát kapnak, nem egy nagy szöveget.
 
 **Minden Application-ön:**
 
@@ -509,22 +549,23 @@ resource "terraform_data" "workspace_guard" {
 | AutoSync | `automated: { enabled, prune, selfHeal }` | beavatkozás nélküli szinkron; a kódból eltűnt erőforrást törli (prune), a kézi módosítást visszaállítja (selfHeal) |
 | Újrapróbálás | `retry: limit 10, 15 s-tól 5 percig` | az alkalmazások egymásra épülnek (a ClusterIssuer a cert-manager CRD-jére, az Ingress-ek a Traefikre): ami még nem tud szinkronizálni, az magától újrapróbálja |
 | Finalizer | `resources-finalizer.argocd.argoproj.io` | az Application törlésekor az Argo CD a létrehozott erőforrásokat is törli; nélküle az erőforrások gazdátlanul a clusterben maradnának |
-| `CreateNamespace=true` | – | a cél-namespace-t az Argo CD hozza létre |
+| `CreateNamespace=true` | csak a platform projektben | a platformkomponensek cél-namespace-ét az Argo CD hozza létre; a product-alkalmazásokét a platform (lásd fent) |
 | `ServerSideApply=true` | Traefik, cert-manager | a nagy CRD-k kliensoldali apply-jal túllépnék az annotáció méretkorlátját |
 | `ignoreDifferences` | cert-manager webhook `namespaceSelector` | a Kubernetesben „magasabb erők” (mutating webhookok) utólag kiegészítik az objektumot; enélkül az alkalmazás folyamatosan *OutOfSync* lenne |
 | `SkipDryRunOnMissingResource=true` | ClusterIssuer | a CRD még nem létezik, amikor az Argo CD először próbálkozik |
 
-**Terraform-szintű függőség.** Minden Application `helm_release`-e függ az Argo CD-től és a projektektől (`depends_on`): amíg az Argo CD CRD-i és a projektek nem léteznek, az Application létrehozása úgysem sikerülne. A függőség a lebontásnál is számít: a finalizer kétélű fegyver, mert ha az Argo CD előbb tűnik el, mint az Application-ök, a finalizereket senki nem dolgozza fel, és az erőforrások gazdátlanul maradnak. Ezért a lebontás sorrendje: Application-ök → 2 perc várakozás (`time_sleep.argocd_app_cleanup`, ezalatt az Argo CD letörli az alkalmazások erőforrásait) → projektek → Argo CD.
+**Terraform-szintű függőség és lebontási sorrend.** A gyökér-alkalmazás függ az Argo CD-től és a repóba írt leíróktól (`depends_on`): létrehozáskor a repóban már ott van minden, amit követnie kell. A lebontásnál is számít a sorrend: a finalizer kétélű fegyver, mert ha az Argo CD előbb tűnik el, mint az Application-ök, a finalizereket senki nem dolgozza fel, és az erőforrások gazdátlanul maradnak. Ezért a lebontás sorrendje: gyökér-alkalmazás (és vele kaszkádban az összes Application és erőforrás) → 3 perc várakozás (`time_sleep.argocd_app_cleanup`) → Argo CD → a repó.
 
 **Entra ID-belépés titok nélkül.** A Terraform környezetenként létrehoz egy Entra ID-alkalmazást (`<projekt>-<env>-argocd`):
 - visszahívási cím: `https://argocd.<…>/auth/callback` (és a CLI-hez `http://localhost:8085/auth/callback`);
 - `groupMembershipClaims = SecurityGroup`: a tokenbe bekerülnek a felhasználó biztonsági csoportjai;
 - **titkos kulcs (client secret) nincs**: az `argocd-server` service account workload identityvel igazolja magát az Entra ID felé (`azure.useWorkloadIdentity: true`). Az alkalmazás federated credentialje a cluster OIDC-kibocsátóját és a `system:serviceaccount:argocd:argocd-server` subjectet fogadja el. Nincs lejáró titok, nincs mit forgatni, és a környezet lebontása-újraépítése után sem kell semmit kézzel kimásolni.
-- Az Argo CD RBAC-ja (`policy.csv`) a három környezeti csoport object ID-jához rendel szerepkört (2.3). A helyi `admin` fiók ki van kapcsolva (`argocd_admin_enabled = false`); vészhelyzetben egy `tfvars`-sorral visszakapcsolható, a jelszava ilyenkor az `argocd-initial-admin-secret` secretben van.
+- **Service principal (Enterprise application) nem kell:** a bejelentkezéshez az Argo CD csak az alkalmazás azonosítóját (client ID) és a federated credentialt használja. A tenantbeli példányt az Entra ID az első belépéskor magától létrehozza, és az alkalmazással együtt törli. (Az 5. héten a Terraform még létrehozta, de a pipeline jogával nem tudta kezelni; ez a lépés fölösleges volt, ezért kivettem.)
+- Az Argo CD RBAC-ja (`policy.csv`) a globális szerepköröket adja (admin, olvasás), a fejlesztők írási joga a product AppProject `developer` szerepkörében van (2.3). A helyi `admin` fiók ki van kapcsolva (`argocd_admin_enabled = false`); vészhelyzetben egy `tfvars`-sorral visszakapcsolható, a jelszava ilyenkor az `argocd-initial-admin-secret` secretben van.
 
-**Átállás a 4. heti Helm-telepítésekről (`migracio.tf`).** Egy már futó környezetben a Terraform a régi `helm_release`-eket nem uninstallálja, hanem `removed { lifecycle { destroy = false } }` blokkokkal kiveszi a state-ből. Az Argo CD Application-ök ugyanazzal a névvel (= release-névvel) ugyanazokat az erőforrásokat írják le, így átveszik őket leállás nélkül. Új környezetben ezek a blokkok nem csinálnak semmit. (A `removed` blokk miatt kell a Terraform ≥ 1.7.)
+**Átállás futó környezetben (`migracio.tf`).** Egy már futó környezetben a Terraform a korábbi `helm_release`-eket nem uninstallálja (az az Application-ök, és a finalizer miatt a mögöttük lévő erőforrások törlését jelentené), hanem `removed { lifecycle { destroy = false } }` blokkokkal kiveszi a state-ből. Így ment át a 4. heti Helm-telepítés az 5. heti Application-ökre, és ugyanígy megy át az 5. heti, Terraformból telepített projektek és Application-ök kezelése a gyökér-alkalmazásra: az azonos nevű, gitből érkező leírók átveszik őket, leállás nélkül. Új környezetben ezek a blokkok nem csinálnak semmit. (A `removed` blokk miatt kell a Terraform ≥ 1.7.)
 
-**Rögzített verziók:** Terraform ≥ 1.7, `azurerm` 5.3.0, `azuread` 3.9.0, `helm` 3.2.0, `time` 0.14.2, és minden chart pontos verzióval (Argo CD: `argo-cd` 10.18.2).
+**Rögzített verziók:** Terraform ≥ 1.7, `azurerm` 5.3.0, `azuread` 3.9.0, `helm` 3.2.0, `time` 0.14.2, `github` 6.13.0, és minden chart pontos verzióval (Argo CD: `argo-cd` 10.18.2).
 
 **A portálbeállítások Terraform-megfelelői** (a ClickOps-os kiindulópontból):
 
@@ -536,10 +577,11 @@ resource "terraform_data" "workspace_guard" {
 | Entra ID + Azure RBAC, Local accounts: Disabled | `azure_active_directory_role_based_access_control { azure_rbac_enabled = true }`, `local_account_disabled = true` |
 | OIDC + Workload Identity | `oidc_issuer_enabled = true`, `workload_identity_enabled = true` |
 | „Child of an existing zone” | `azurerm_dns_ns_record.delegation` a szülőzónában |
-| `helm upgrade --install …` (Traefik, External DNS, cert-manager, colors) | Argo CD Application (`helm_release.argocd_app`, `bedag/raw`) |
-| `kubectl apply -f cluster-issuer.yaml` | Argo CD Application a `bedag/raw` charttal |
+| `helm upgrade --install …` (Traefik, External DNS, cert-manager, colors) | Argo CD Application a környezet repójában (`github_repository_file.argocd`) |
+| `kubectl apply -f cluster-issuer.yaml` | Argo CD Application a `bedag/raw` charttal (a repóban) |
+| GitHub: *New repository* + fájlok feltöltése | `github_repository.argocd_resources`, `github_repository_file.argocd` |
 | Argo CD felület: *+ NEW APP* (General, Source, Destination, Helm values, Sync Policy) | az Application `spec`-je: `project`, `source`, `destination`, `helm.valuesObject`, `syncPolicy` |
-| Entra ID: *App registrations → New registration*, *Token configuration → Add groups claim*, *Federated credentials* | `azuread_application`, `azuread_application_federated_identity_credential` (az *Enterprise application* az első belépéskor jön létre) |
+| Entra ID: *App registrations → New registration*, *Token configuration → Add groups claim*, *Federated credentials* | `azuread_application`, `azuread_application_federated_identity_credential` (service principal nem kell) |
 
 ### 4.4 A pipeline működése (`.github/workflows/terraform.yml`)
 
@@ -550,6 +592,8 @@ resource "terraform_data" "workspace_guard" {
 | kézi indítás (*Run workflow*) | plan (és a fő ágon apply) | drift-ellenőrzés, újrafuttatás |
 
 **A plan job lépései:** checkout → Azure-bejelentkezés (OIDC) → Terraform és kubelogin telepítése → `terraform fmt -check` → `init` → `workspace select -or-create <env>` → `validate` → `plan -var-file=… -out=tfplan` → a plan összefoglalója a futás *Summary* oldalára → a plan feltöltése artifactként.
+
+**A GitHub-token:** a Terraform github providere a `GITHUB_TOKEN` környezeti változóból olvassa a tokent; ezt a workflow a `TERRAFORM_GITHUB_TOKEN` secretből állítja be (a plan, az apply és a destroy jobban is). A plan így a környezet Argo CD-repójának változását is megmutatja: egy `github_repository_file` változása pontosan az a diff, amit a merge után a repóba commitol.
 
 **Az apply job** letölti **ugyanannak a futásnak** a plan-jét, és pontosan azt alkalmazza (`terraform apply tfplan`), nem számol újat. Így az élesedik, amit a napló mutat. A merge után a plan újra lefut, mert a pull request plan-je a merge előtti állapotra készült.
 
@@ -598,11 +642,11 @@ resource "terraform_data" "workspace_guard" {
    kubectl get nodes
    kubectl get pods,ingress -A
    kubectl get clusterissuer,certificate -A
-   kubectl get applications,appprojects -n argocd      # minden alkalmazás: Synced, Healthy
+   kubectl get applications,appprojects -n argocd      # cluster-root-app + 6 alkalmazás: Synced, Healthy
    curl -k https://colors.<projekt>.<env>.vighsandor.az.cubix-pe.hu   # <title>Rollouts Demo</title>
    ```
 
-   Végül belépek az Argo CD felületére Entra ID-val (`https://argocd.<projekt>.<env>…`), és megnézem, hogy mind az öt alkalmazás *Synced* és *Healthy*.
+   Végül belépek az Argo CD felületére Entra ID-val (`https://argocd.<projekt>.<env>…`), és megnézem, hogy a `cluster-root-app` és a hat alkalmazás *Synced* és *Healthy*. A környezet repójában (`terraform output argocd_resources_repo`) látom a leírókat és a commitokat.
 
 3. Átadó üzenet:
 
@@ -631,6 +675,9 @@ resource "terraform_data" "workspace_guard" {
 ### 4.7 Módosítás és drift
 
 - **Minden módosítás pull request** a `tfvars`-ra (tagok, lejárat, méret) vagy a kódra (platformváltozás). A kódváltozás minden környezet plan-jében megjelenik, így látom, hogy melyiket hogyan érinti.
+- **Egy változás útja (GitOps):** pull request a Terraform-repóban → plan (a PR-on látszik a környezet Argo CD-repójába kerülő diff) → merge → apply: a Terraform commitolja a leírót a környezet repójába → az Argo CD a következő lekérdezéskor (alapból 3 percenként; a felületen *REFRESH*) észreveszi, és szinkronizál.
+- **Visszaállítás:** a hibás változás merge-commitját revertelem, pull requestben: `git revert -m 1 <merge-commit>`. A pipeline ugyanúgy végigviszi, a környezet repójában pedig egy újabb commit jelenik meg, amely visszaállítja az előző állapotot. (A környezet repójában nem írom át a történetet, és kézzel nem commitolok bele.)
+- **Példa – a colors demóalkalmazás színe:** `demo_app_color = "red"` a környezet `tfvars`-ában → merge → a `colors.yaml`-ban a `image.tag` `red` lesz → az Argo CD lecseréli a podot → a demóoldal piros. Visszaállítás: a merge-commit revertje.
 - **Drift a Kubernetesen belül:** ezt az Argo CD folyamatosan figyeli és a selfHeal automatikusan visszaállítja; a felületen az alkalmazás *History and rollback* és *Events* nézete mutatja, mi történt. Ha egy eltérés jogos (pl. egy mutating webhook miatt), az Application `ignoreDifferences` beállításába kerül (pull request).
 - **Drift az Azure-ban** (a Terraform-erőforrásoknál): kézzel indítok egy futást (*Actions* → *Terraform* → *Run workflow*, ág: `platformeng-w3`). A plan megmutatja az eltérést; a fő ágon az apply vissza is állítja a kódban leírt állapotot. Ha az eltérés jogos volt, előbb a kódot igazítom (pull request).
 
@@ -638,7 +685,7 @@ resource "terraform_data" "workspace_guard" {
 
 A lebontás szándékosan **nem automatikus**, és két lépésből áll:
 
-1. **Lebontás a pipeline-nal:** *Actions* → **Terraform destroy** → *Run workflow* (ág: `platformeng-w3`), `environment`: a környezet neve, `confirm`: még egyszer a neve. A workflow a `terraform destroy`-jal mindent töröl, amit a kód létrehozott: először az Argo CD Application-öket (a finalizer miatt az Argo CD az általuk létrehozott erőforrásokat is törli), majd az Argo CD-t, az AKS-t, a hálózatot, az identitásokat, a DNS-zónát és a delegációt, valamint az Entra ID-csoportokat, a tagságokat és az Argo CD Entra ID-alkalmazását is. Scriptből: `./scripts/lebontas.sh <env>`.
+1. **Lebontás a pipeline-nal:** *Actions* → **Terraform destroy** → *Run workflow* (ág: `platformeng-w3`), `environment`: a környezet neve, `confirm`: még egyszer a neve. A workflow a `terraform destroy`-jal mindent töröl, amit a kód létrehozott: először a gyökér-alkalmazást (a finalizerek miatt vele kaszkádban az összes Application-t és az általuk létrehozott erőforrásokat), 3 perc várakozás után az Argo CD-t, a környezet Argo CD-repóját, az AKS-t, a hálózatot, az identitásokat, a DNS-zónát és a delegációt, valamint az Entra ID-csoportokat, a tagságokat és az Argo CD Entra ID-alkalmazását is. Scriptből: `./scripts/lebontas.sh <env>`.
 2. **A környezet kivezetése a kódból:** pull request, amely törli a `terraform/environments/<env>.tfvars` fájlt. Ezt **a lebontás után** kell merge-ölni: ha előbb törlöm a fájlt, a pipeline már nem látja a környezetet, és a lebontást kézzel kellene elvégezni.
 
 > Ha egy környezetre csak átmenetileg nincs szükség (pl. a hétvégére), elég az 1. lépés. Fontos azonban, hogy **a fő ágra kerülő következő merge újra felépíti**, mert a kódban továbbra is benne van; ez a deklaratív működés lényege.
@@ -649,6 +696,7 @@ A rendes út a pipeline. Hibakereséshez vagy ha a GitHub nem elérhető, helybe
 
 ```bash
 az login
+gh auth login                   # a github providerhez: a tf.sh a gh CLI tokenjét adja át (GITHUB_TOKEN)
 ./scripts/tf.sh dev plan        # csak megnéz, nem módosít
 ./scripts/tf.sh dev apply       # csak vészhelyzetben: megkerüli a review-t
 ```
@@ -689,6 +737,13 @@ az login
 | Application: *application destination … is not permitted in project* | A cél-namespace vagy a forrásrepó nincs engedélyezve a projektben | product: a platform namespace-ek tiltottak; új forrásrepó a projektbe pull requesttel |
 | Application tartósan *OutOfSync*, de minden működik | Egy controller / webhook utólag módosítja az objektumot | Az eltérést a felület *DIFF* nézete mutatja; `ignoreDifferences` az Application-be |
 | Egy Application törlése „beragad” (*Deleting*) | A finalizer megvárja, hogy az Argo CD törölje az erőforrásokat; ha az Argo CD már nem fut, senki nem veszi le a finalizert | `kubectl -n argocd patch application <név> --type merge -p '{"metadata":{"finalizers":null}}'` (csak ha az erőforrások valóban törölhetők) |
+| `github_repository`: *401 Bad credentials* vagy *GET https://api.github.com/user: 401* | Nincs beállítva vagy lejárt a `TERRAFORM_GITHUB_TOKEN` | `./bootstrap/02-github-repo.sh github-token` (új token) |
+| `github_repository`: *403 Resource not accessible by personal access token* | A fine-grained tokennek nincs *Administration: Read and write* joga, vagy nem *All repositories*-ra szól | Új token a 4.2 szerinti jogokkal |
+| `github_repository`: *422 name already exists on this account* | Egy korábbi lebontásból megmaradt a környezet repója | A régi repó törlése (`gh repo delete vighsandor/<projekt>-<env>-argocd-resources`), vagy `terraform import` |
+| `github_repository_file`: *409 … is at … but expected …* | Valaki kézzel commitolt a környezet repójába | Kézzel nem commitolok bele; *Re-run all jobs* (a Terraform felülírja) |
+| A `cluster-root-app` *Unknown* / *ComparisonError: repository not found* | A repó még nem létezik, vagy nem nyilvános | A repó a Terraform-futásban jön létre; `visibility = "public"` |
+| Application: *the namespace … is not permitted* vagy *resource :Namespace is not permitted in project product* | Egy product-alkalmazás `CreateNamespace=true`-val akar namespace-t létrehozni | A namespace a `product_namespaces` listába kerül (PR); az alkalmazásból a `CreateNamespace` kikerül |
+| Application: *application references project … which does not exist* | A projekt még nem jött létre a repóból (hullám -2) | Nincs teendő: a retry pár percen belül megoldja |
 | Az apply *already exists – needs to be imported* hibát ad | Egy korábbi (kézi vagy 3. heti) erőforrás maradt meg, pl. egy NS-rekord a szülőzónában vagy egy Entra ID-csoport | A maradvány törlése, vagy `terraform import` |
 
 ---
@@ -772,18 +827,20 @@ readers = {
 # node_vm_size = "Standard_D2as_v5"
 # node_count   = 1
 # argocd_admin_enabled = false   # az Argo CD helyi admin fiókja (vészhelyzetre)
+# product_namespaces = ["colors"]   # a product-alkalmazások namespace-ei (a platform hozza létre)
+# demo_app_color = "blue"           # a colors demóalkalmazás színe
 ```
 
-Példa: a `dev` környezet kitöltve (`terraform/environments/dev.tfvars`):
+Példa: a `sbx` környezet kitöltve (`terraform/environments/sbx.tfvars`):
 
 ```hcl
 # =============================================================================
-# A(z) project-x dev környezet bemenetei (az igénylés adatai: request)
-# Workspace: dev   –   a fájl neve, az env_name és a workspace neve egyezik
+# A(z) project-x sbx környezet bemenetei (az igénylés adatai: request)
+# Workspace: sbx   –   a fájl neve, az env_name és a workspace neve egyezik
 # =============================================================================
 
 project_name = "project-x"
-env_name     = "dev"
+env_name     = "sbx"
 expires      = "2027-02-21"
 
 # Az igénylés (a korábbi igénylőlap helyett: minden egy helyen, a Terraform
@@ -791,13 +848,13 @@ expires      = "2027-02-21"
 request = {
   requester = "platformengineer_vighsandor.hu#EXT#@platformengineervighsandor.onmicrosoft.com"
   team      = "Project X"
-  reason    = "Közös fejlesztői környezet a Project X csapatnak; az alkalmazásainkat Argo CD-vel, a product projektbe telepítjük."
+  reason    = "Platform-sandbox: a platformváltozások itt élesednek először, a többi környezet csak ezután, jóváhagyással."
   approver  = "Cubix Platform Engineering kurzus"
 }
 
 # Hálózat: környezetenként saját, át nem fedő /12
-vnet_address_space = "10.240.0.0/12"
-node_subnet_prefix = "10.240.0.0/24"
+vnet_address_space = "10.224.0.0/12"
+node_subnet_prefix = "10.224.0.0/24"
 
 # Hozzáférés: ember által olvasható név => Entra ID UPN
 # (az object ID-t a Terraform keresi ki, lásd entra.tf)
