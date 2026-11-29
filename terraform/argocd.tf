@@ -1,12 +1,12 @@
 # -----------------------------------------------------------------------------
-# Argo CD: telepítés, Entra ID-bejelentkezés, projektek és az alkalmazások
+# Argo CD: telepítés, Entra ID-bejelentkezés és az app of apps gyökere
 #
-# A Terraform innentől csak az Argo CD-t telepíti közvetlenül (Helm). A
-# platformkomponenseket (Traefik, External DNS, cert-manager, ClusterIssuer) és
-# a demóalkalmazást Argo CD Application-ök írják le; ezeket a Terraform a
-# bedag/raw "csomagoló" charttal hozza létre az argocd namespace-ben. Az Argo
-# CD folyamatosan összeveti a kívánt és a valós állapotot (drift detection),
-# és automatikusan vissza is állítja (AutoSync + selfHeal).
+# A Terraform közvetlenül csak két dolgot telepít a clusterbe: az Argo CD-t
+# (Helm) és a gyökér-alkalmazást (cluster-root-app). Minden mást – a
+# projekteket, a platformkomponensek és a demóalkalmazás Application-jeit – a
+# Terraform a környezet saját GitHub-repójába írja (argocd-repo.tf), és az
+# Argo CD onnan, gitből veszi (app of apps). Az Argo CD folyamatosan összeveti
+# a gitben leírt és a valós állapotot, és automatikusan vissza is állítja.
 # -----------------------------------------------------------------------------
 
 variable "argocd_admin_enabled" {
@@ -69,12 +69,10 @@ resource "azuread_application" "argocd" {
   }
 }
 
-# Az Entra ID-alkalmazás tenantbeli példányát (service principal, "Enterprise
-# application") NEM a Terraform hozza létre: az Application Developer
-# szerepkörrel a pipeline nem tudja kezelni (módosítani, törölni) – 403
-# Authorization_RequestDenied. A példányt az Entra ID az első belépéskor, a
-# hozzájáruláskor (consent) magától létrehozza, és az alkalmazás törlésekor
-# vele együtt törli. (A korábban létrehozottat lásd: migracio.tf.)
+# Service principal (Enterprise application) nem kell: az Argo CD az Entra ID
+# OIDC-bejelentkezéshez csak az app registrationt (client ID) és a federated
+# credentialt használja. A tenantbeli példányt az Entra ID az első belépéskor
+# (consent) magától létrehozza, és az alkalmazás törlésekor vele együtt törli.
 
 resource "azuread_application_federated_identity_credential" "argocd" {
   application_id = azuread_application.argocd.id
@@ -121,21 +119,19 @@ resource "helm_release" "argocd" {
         })
       }
 
-      # Jogosultság csak a környezet Entra ID-csoportjain keresztül (object ID):
+      # Globális jogosultság a környezet Entra ID-csoportjai alapján (object ID):
       #  - platform-admins: admin (minden)
-      #  - developers: mindent láthat, a product projektben alkalmazást
-      #    létrehozhat, módosíthat, szinkronizálhat, törölhet, és láthatja a logokat
-      #  - readers: csak olvasás
+      #  - developers, readers: olvasás mindenhol
+      # A fejlesztők írási joga a product projekthez kötődik, ezért ott, az
+      # AppProject szerepköreiben van megadva (argocd-repo.tf): így minden
+      # product projekt a saját csapatához rendelheti a jogokat.
       # Aki egyik csoportnak sem tagja, be tud lépni, de semmit nem lát.
       rbac = {
         "policy.default" = ""
         "scopes"         = "[groups]"
         "policy.csv"     = <<-EOT
-          p, role:developer, applications, *, ${local.argocd_project_product}/*, allow
-          p, role:developer, logs, get, ${local.argocd_project_product}/*, allow
-          g, role:developer, role:readonly
           g, ${azuread_group.env["platform_admins"].object_id}, role:admin
-          g, ${azuread_group.env["developers"].object_id}, role:developer
+          g, ${azuread_group.env["developers"].object_id}, role:readonly
           g, ${azuread_group.env["readers"].object_id}, role:readonly
         EOT
       }
@@ -163,106 +159,26 @@ resource "helm_release" "argocd" {
   ]
 }
 
-# --- Projektek ----------------------------------------------------------------------
-# platform: a közös infrastruktúra (cluster-szintű erőforrásokkal)
-# product: a fejlesztők alkalmazásai (a platform namespace-eibe nem telepíthet)
-
-resource "helm_release" "argocd_projects" {
-  name       = "argocd-projects"
-  repository = "https://bedag.github.io/helm-charts"
-  chart      = "raw"
-  version    = "2.0.2"
-  namespace  = local.argocd_namespace
-
-  atomic          = true
-  cleanup_on_fail = true
-
-  values = [yamlencode({
-    resources = [
-      {
-        apiVersion = "argoproj.io/v1alpha1"
-        kind       = "AppProject"
-        metadata   = { name = local.argocd_project_platform, namespace = local.argocd_namespace }
-        spec = {
-          description = "Platformkomponensek: ingress, DNS, tanúsítványok (${local.resource_basename})"
-          sourceRepos = [
-            "https://traefik.github.io/charts",
-            "https://kubernetes-sigs.github.io/external-dns/",
-            "https://charts.jetstack.io",
-            "https://bedag.github.io/helm-charts",
-          ]
-          destinations = [
-            for ns in local.platform_namespaces : { server = "https://kubernetes.default.svc", namespace = ns }
-            if ns != local.argocd_namespace
-          ]
-          # CRD-k, ClusterRole-ok, webhookok, IngressClass, ClusterIssuer
-          clusterResourceWhitelist = [{ group = "*", kind = "*" }]
-        }
-      },
-      {
-        apiVersion = "argoproj.io/v1alpha1"
-        kind       = "AppProject"
-        metadata   = { name = local.argocd_project_product, namespace = local.argocd_namespace }
-        spec = {
-          description = "A fejlesztők alkalmazásai (${local.resource_basename})"
-          sourceRepos = ["oci://docker.io/ecklm/*", "https://github.com/vighsandor/*"]
-          destinations = concat(
-            [for ns in local.platform_namespaces : { server = "https://kubernetes.default.svc", namespace = "!${ns}" }],
-            [{ server = "https://kubernetes.default.svc", namespace = "*" }],
-          )
-          # cluster-szintű erőforrásból csak namespace-t hozhat létre
-          clusterResourceWhitelist = [{ group = "", kind = "Namespace" }]
-        }
-      },
-    ]
-  })]
+# --- A finalizerek miatti lebontási sorrend --------------------------------------
+# A finalizer kétélű fegyver: ha az Argo CD-t előbb törlöm, mint az
+# Application-öket, a finalizerek a végtelenségig várnak (nincs, aki
+# feldolgozza őket). A lebontás sorrendje ezért: gyökér-alkalmazás (és vele
+# kaszkádban minden Application és erőforrás) -> várakozás -> Argo CD.
+# Létrehozáskor ez a várakozás nem lassít (create_duration nincs).
+resource "time_sleep" "argocd_app_cleanup" {
+  destroy_duration = "180s"
 
   depends_on = [helm_release.argocd]
 }
 
-# --- Application-ök -----------------------------------------------------------------
-# Az egyes komponensek leírása a saját fájljukban van (ingress.tf,
-# external-dns.tf, cert-manager.tf, demo-app.tf); itt egységes formában
-# Application-ökké alakítom őket. Minden Application:
-#  - a platform vagy a product projektben van,
-#  - AutoSync (prune + selfHeal), újrapróbálással: a CRD-kre váró alkalmazások
-#    (pl. a ClusterIssuer a cert-manager CRD-jére) maguktól beállnak,
-#  - finalizerrel: az Application törlésekor az Argo CD a létrehozott
-#    erőforrásokat is törli,
-#  - Terraform-szinten az Argo CD-től és a projektektől függ.
-
-locals {
-  # Minden komponens leírása azonos szerkezetű (lásd local.app_*), így egyetlen
-  # erőforrás-blokk kezeli mindet. A values és az ignoreDifferences YAML-szöveg,
-  # hogy a különböző szerkezetű beállítások is egy típusba férjenek.
-  argocd_applications = {
-    for name, app in tomap({
-      "traefik"        = local.app_traefik
-      "external-dns"   = local.app_external_dns
-      "cert-manager"   = local.app_cert_manager
-      "cluster-issuer" = local.app_cluster_issuer
-      "colors"         = local.app_colors
-    }) : name => app if name != "colors" || var.demo_app_enabled
-  }
-}
-
-# A finalizer kétélű fegyver: ha az Argo CD-t előbb törlöm, mint az
-# Application-öket, a finalizerek a végtelenségig várnak (nincs, aki
-# feldolgozza őket), és kézzel kell takarítani. A lebontás sorrendje ezért:
-# Application-ök -> várakozás (az Argo CD letörli az erőforrásaikat) -> projektek
-# -> Argo CD. Létrehozáskor ez a várakozás nem lassít (create_duration nincs).
-resource "time_sleep" "argocd_app_cleanup" {
-  destroy_duration = "120s"
-
-  depends_on = [
-    helm_release.argocd,
-    helm_release.argocd_projects,
-  ]
-}
-
-resource "helm_release" "argocd_app" {
-  for_each   = local.argocd_applications
-  name       = "argocd-app-${each.key}"
+# --- Az app of apps gyökere ---------------------------------------------------------
+# Az egyetlen Application, amelyet a Terraform közvetlenül a clusterbe tesz.
+# A környezet GitHub-repójának apps/ könyvtárát figyeli: ami ott van (projektek,
+# Application-ök), azt létrehozza, ami onnan eltűnik, azt törli (prune).
+# A default projektben van, mert a platform és a product projekt is gitből jön,
+# így a gyökér létrehozásakor még nem léteznek.
+resource "helm_release" "root_app" {
+  name       = "cluster-root-app"
   repository = "https://bedag.github.io/helm-charts"
   chart      = "raw"
   version    = "2.0.2"
@@ -276,28 +192,23 @@ resource "helm_release" "argocd_app" {
       apiVersion = "argoproj.io/v1alpha1"
       kind       = "Application"
       metadata = {
-        name       = each.key
+        name       = "cluster-root-app"
         namespace  = local.argocd_namespace
         finalizers = ["resources-finalizer.argocd.argoproj.io"]
       }
       spec = {
-        project = each.value.project
+        project = "default"
         destination = {
           server    = "https://kubernetes.default.svc"
-          namespace = each.value.namespace
+          namespace = local.argocd_namespace
         }
-        source = merge(
-          {
-            repoURL        = each.value.repo_url
-            targetRevision = each.value.revision
-            helm           = { valuesObject = yamldecode(each.value.values) }
-          },
-          each.value.chart != "" ? { chart = each.value.chart } : { path = "." },
-        )
-        ignoreDifferences = yamldecode(each.value.ignore_differences)
+        source = {
+          repoURL        = github_repository.argocd_resources.http_clone_url
+          targetRevision = "HEAD"
+          path           = local.argocd_repo_apps_dir
+        }
         syncPolicy = {
-          automated   = { enabled = true, prune = true, selfHeal = true }
-          syncOptions = concat(["CreateNamespace=true"], each.value.sync_options)
+          automated = { enabled = true, prune = true, selfHeal = true }
           retry = {
             limit   = 10
             backoff = { duration = "15s", factor = 2, maxDuration = "5m" }
@@ -309,7 +220,7 @@ resource "helm_release" "argocd_app" {
 
   depends_on = [
     helm_release.argocd,
-    helm_release.argocd_projects,
-    time_sleep.argocd_app_cleanup, # lebontáskor: előbb az Application-ök, utána a várakozás
+    time_sleep.argocd_app_cleanup, # lebontáskor: előbb a gyökér, utána a várakozás
+    github_repository_file.argocd, # a repóban már ott vannak a leírók
   ]
 }

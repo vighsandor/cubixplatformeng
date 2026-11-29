@@ -47,3 +47,8 @@ output "request" {
   description = "Az igénylés adatai (tfvars: request)."
   value       = terraform_data.request.output
 }
+
+output "argocd_resources_repo" {
+  description = "A környezet Argo CD-repója (app of apps): ide írja a Terraform a leírókat."
+  value       = github_repository.argocd_resources.html_url
+}

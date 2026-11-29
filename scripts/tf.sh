@@ -15,6 +15,10 @@ VARS="environments/${ENV}.tfvars"
 for cmd in az terraform kubelogin; do command -v "$cmd" >/dev/null || { echo "Hiányzik: $cmd"; exit 1; }; done
 az account show -o none 2>/dev/null || { echo "Előbb: az login"; exit 1; }
 [[ -f "${TF_DIR}/${VARS}" ]] || { echo "Nincs ilyen környezet: ${VARS}"; exit 1; }
+# A github provider tokenje (a környezet Argo CD-repója): ha nincs megadva, a gh CLI-é
+if [[ -z "${GITHUB_TOKEN:-}" ]] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+  GITHUB_TOKEN="$(gh auth token)"; export GITHUB_TOKEN
+fi
 
 tf() { terraform -chdir="$TF_DIR" "$@"; }
 tf init -input=false >/dev/null

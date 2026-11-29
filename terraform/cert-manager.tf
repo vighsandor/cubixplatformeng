@@ -18,6 +18,7 @@ variable "acme_server" {
 locals {
   app_cert_manager = {
     project   = local.argocd_project_platform
+    wave      = "0"
     namespace = "cert-manager"
     repo_url  = "https://charts.jetstack.io"
     chart     = "cert-manager"
@@ -42,6 +43,7 @@ locals {
   # kész, a szinkron hibát ad, és az Argo CD újrapróbálja (retry).
   app_cluster_issuer = {
     project   = local.argocd_project_platform
+    wave      = "0"
     namespace = "cert-manager"
     repo_url  = "https://bedag.github.io/helm-charts"
     chart     = "raw"

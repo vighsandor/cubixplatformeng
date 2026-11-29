@@ -7,6 +7,9 @@
 #   ./02-github-repo.sh environments     – "promotion" environment: a sandbox
 #                                          utáni környezetek apply-ja csak
 #                                          jóváhagyással, csak a fő ágról
+#   ./02-github-repo.sh github-token     – TERRAFORM_GITHUB_TOKEN secret: a
+#                                          Terraform ezzel hozza létre és írja a
+#                                          környezetek Argo CD-repóit (6. hét)
 #   ./02-github-repo.sh ruleset          – ágvédelem a fő ágon (az első sikeres
 #                                          pipeline-futás után kapcsold be!)
 #   ./02-github-repo.sh all              – mind
@@ -70,6 +73,47 @@ environments() {
     --jq '"  jóváhagyók: \([.protection_rules[]? | select(.type=="required_reviewers") | .reviewers[].reviewer.login] | join(", ") | if . == "" then "nincs" else . end); ág: '"$BRANCH"'"'
 }
 
+github_token() {
+  log "TERRAFORM_GITHUB_TOKEN (a környezetek Argo CD-repóinak kezelése)"
+  cat <<INFO
+  A Terraform github providere ezzel a tokennel hozza létre, írja és (lebontáskor)
+  törli a <projekt>-<env>-argocd-resources repókat. A pipeline saját GITHUB_TOKEN-je
+  erre nem jó: az csak a futó repóhoz ad jogot, új repót nem hozhat létre.
+
+  Fine-grained token (ajánlott): GitHub -> Settings -> Developer settings ->
+  Personal access tokens -> Fine-grained tokens -> Generate new token
+    - Resource owner: a saját fiókod
+    - Expiration: pl. 90 nap (lejárat előtt ezzel a paranccsal cseréld)
+    - Repository access: All repositories (a később létrejövő repókra is kell)
+    - Permissions -> Repository: Administration: Read and write,
+                                 Contents: Read and write  (Metadata: Read magától)
+  (Klasszikus tokennel: repo + delete_repo scope.)
+INFO
+  local token login resp code
+  if [[ -n "${TERRAFORM_GITHUB_TOKEN:-}" ]]; then
+    token="$TERRAFORM_GITHUB_TOKEN"            # környezeti változóból (pl. fájlból beolvasva)
+  else
+    read -r -s -p "  A token (nem jelenik meg): " token; echo
+  fi
+  # Beillesztéskor bekerülhet szóköz, sorvége (\r) vagy a terminál
+  # "bracketed paste" jelölése; ezeket eltávolítom
+  token=$(printf '%s' "$token" | tr -d '[:space:]' | sed -e 's/\x1b\[20[01]~//g' -e 's/^\[20[01]~//; s/\[20[01]~$//')
+  [[ -n "$token" ]] || { echo "  Üres token, kilépek."; exit 1; }
+  echo "  Beolvasva: ${#token} karakter, eleje: ${token:0:11}…  (fine-grained: github_pat_…, kb. 93 karakter; klasszikus: ghp_…, 40 karakter)"
+  resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer ${token}" -H "Accept: application/vnd.github+json" https://api.github.com/user)
+  code=${resp##*$'\n'}; resp=${resp%$'\n'*}
+  if [[ "$code" != 200 ]]; then
+    echo "  A GitHub API elutasította a tokent (HTTP ${code}): $(jq -r '.message // empty' <<<"$resp")"
+    echo "  Tipp: másold ki újra a tokent (csak a létrehozáskor látszik), vagy add meg fájlból:"
+    echo "    TERRAFORM_GITHUB_TOKEN=\$(cat ~/token.txt) $0 github-token"
+    exit 1
+  fi
+  login=$(jq -r .login <<<"$resp")
+  echo "  A token tulajdonosa: ${login}"
+  gh secret set TERRAFORM_GITHUB_TOKEN -R "$REPO" -b "$token"
+  gh secret list -R "$REPO"
+}
+
 ruleset() {
   log "Ruleset: ${RULESET_NAME}"
   local body id
@@ -113,7 +157,8 @@ case "${1:-}" in
   secrets) secrets ;;
   default-branch) default_branch ;;
   environments) environments ;;
+  github-token) github_token ;;
   ruleset) ruleset ;;
   all) secrets; default_branch; environments; ruleset ;;
-  *) sed -n '2,16p' "$0"; exit 1 ;;
+  *) sed -n '2,19p' "$0"; exit 1 ;;
 esac

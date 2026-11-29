@@ -24,6 +24,12 @@ permissions:
   id-token: write
   contents: read
 
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # A github provider tokenje: a lebontás a környezet Argo CD-repóját is törli
+  GITHUB_TOKEN: ${{ secrets.TERRAFORM_GITHUB_TOKEN }}
+
 concurrency:
   group: terraform-apply-${{ inputs.environment }}
   cancel-in-progress: false

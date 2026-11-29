@@ -39,3 +39,5 @@ readers = {
 # node_vm_size = "Standard_D2as_v5"
 # node_count   = 1
 # argocd_admin_enabled = false   # az Argo CD helyi admin fiókja (vészhelyzetre)
+# product_namespaces = ["colors"]   # a product-alkalmazások namespace-ei (a platform hozza létre)
+# demo_app_color = "blue"           # a colors demóalkalmazás színe

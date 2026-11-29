@@ -37,6 +37,7 @@ resource "azurerm_role_assignment" "external_dns_zone_contributor" {
 locals {
   app_external_dns = {
     project   = local.argocd_project_platform
+    wave      = "0"
     namespace = local.external_dns_namespace
     repo_url  = "https://kubernetes-sigs.github.io/external-dns/"
     chart     = "external-dns"

@@ -28,6 +28,9 @@ permissions:
 env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
+  # A github provider tokenje (a környezetek Argo CD-repójának kezelése):
+  # bootstrap/02-github-repo.sh github-token
+  GITHUB_TOKEN: ${{ secrets.TERRAFORM_GITHUB_TOKEN }}
 
 defaults:
   run:
