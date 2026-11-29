@@ -1,7 +1,7 @@
 # Erőforráslista – project-x sbx környezet (5. hét, Argo CD)
 
 A kurzus segédscriptje (`segedscript/5-argocd-basics-5-homework.sh`) alapján, a(z) `sbx` környezetre futtatva.
-Készült: 2026-11-22 19:28 CET, `scripts/segedscript-futtatas.sh sbx`.
+Készült: 2026-11-29 17:22 CET, `scripts/segedscript-futtatas.sh sbx`.
 
 A futtatáshoz behelyettesített nevek: `<domain>` → `project-x.sbx.vighsandor.az.cubix-pe.hu`; `project-x-hw-externaldns` → `project-x-sbx-externaldns`.
 Minden parancs kimenete változtatás nélkül szerepel.
@@ -15,20 +15,16 @@ Name                     Location       Status
 azure-signup-rg          eastus         Succeeded
 course-baseline          swedencentral  Succeeded
 NetworkWatcherRG         swedencentral  Succeeded
-project-x-sbx-dns        swedencentral  Succeeded
 project-x-sbx-aks        swedencentral  Succeeded
+project-x-sbx-dns        swedencentral  Succeeded
 project-x-sbx-aks-nodes  swedencentral  Succeeded
-project-x-dev-aks        swedencentral  Succeeded
-project-x-dev-dns        swedencentral  Succeeded
-project-x-dev-aks-nodes  swedencentral  Succeeded
 ```
 
 ```console
 $ az aks list -o table
 Name           Location       ResourceGroup      KubernetesVersion    CurrentKubernetesVersion    ProvisioningState    Fqdn
 -------------  -------------  -----------------  -------------------  --------------------------  -------------------  ------------------------------------------------------
-project-x-sbx  swedencentral  project-x-sbx-aks  1.36.3               1.36.3                      Succeeded            project-x-sbx-dns-pjonmqc4.hcp.swedencentral.azmk8s.io
-project-x-dev  swedencentral  project-x-dev-aks  1.36.3               1.36.3                      Succeeded            project-x-dev-dns-9ovzz2ht.hcp.swedencentral.azmk8s.io
+project-x-sbx  swedencentral  project-x-sbx-aks  1.36.3               1.36.3                      Succeeded            project-x-sbx-dns-lm66wns0.hcp.swedencentral.azmk8s.io
 ```
 
 ```console
@@ -51,39 +47,14 @@ $ az network dns zone list
       "ns3-05.azure-dns.org.",
       "ns4-05.azure-dns.info."
     ],
-    "numberOfRecordSets": 4,
+    "numberOfRecordSets": 3,
     "resourceGroup": "course-baseline",
     "tags": {},
     "type": "Microsoft.Network/dnszones",
     "zoneType": "Public"
   },
   {
-    "etag": "892bb7fa-8851-4b75-9efe-0e85debab2f4",
-    "id": "/subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-dns/providers/Microsoft.Network/dnszones/project-x.dev.vighsandor.az.cubix-pe.hu",
-    "location": "global",
-    "maxNumberOfRecordSets": 10000,
-    "name": "project-x.dev.vighsandor.az.cubix-pe.hu",
-    "nameServers": [
-      "ns1-08.azure-dns.com.",
-      "ns2-08.azure-dns.net.",
-      "ns3-08.azure-dns.org.",
-      "ns4-08.azure-dns.info."
-    ],
-    "numberOfRecordSets": 6,
-    "resourceGroup": "project-x-dev-dns",
-    "tags": {
-      "environment": "dev",
-      "expires": "2027-02-21",
-      "managed_by": "terraform",
-      "owner": "platformengineer@vighsandor.hu",
-      "project": "project-x",
-      "team": "Project X"
-    },
-    "type": "Microsoft.Network/dnszones",
-    "zoneType": "Public"
-  },
-  {
-    "etag": "0ac3cc3d-ce61-45f8-94ed-bfaebab713fe",
+    "etag": "78eb1657-509e-4857-8ef7-f1f8029294b2",
     "id": "/subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-dns/providers/Microsoft.Network/dnszones/project-x.sbx.vighsandor.az.cubix-pe.hu",
     "location": "global",
     "maxNumberOfRecordSets": 10000,
@@ -129,88 +100,85 @@ TTL     Fqdn                                               Name      Provisionin
 ```console
 $ kubectl get -A pods,ingress,ClusterIssuer,secrets,namespace,apps,appprojects,appsets
 NAMESPACE            NAME                                                       READY   STATUS    RESTARTS   AGE
-argocd               pod/argocd-application-controller-0                        1/1     Running   0          87m
-argocd               pod/argocd-applicationset-controller-5f4cc5f454-k2v5s      1/1     Running   0          87m
-argocd               pod/argocd-notifications-controller-55486f974b-lnh4d       1/1     Running   0          87m
-argocd               pod/argocd-redis-84885db6b7-6hg2d                          1/1     Running   0          87m
-argocd               pod/argocd-repo-server-5b594d447-9xb9q                     1/1     Running   0          87m
-argocd               pod/argocd-server-5589dc795b-wld9h                         1/1     Running   0          87m
-cert-manager         pod/cert-manager-687c8dcfbb-nk2rz                          1/1     Running   0          86m
-cert-manager         pod/cert-manager-cainjector-5bfdf76ddd-rmgh8               1/1     Running   0          86m
-cert-manager         pod/cert-manager-webhook-578b8cbb44-dkl8k                  1/1     Running   0          86m
-colors               pod/colors-colors-demo-app-5ffff85675-xdmkt                1/1     Running   0          86m
-external-dns         pod/external-dns-5cd545c95d-rglv2                          1/1     Running   0          86m
-ingress-controller   pod/traefik-68895f75cb-r6hpm                               1/1     Running   0          86m
-kube-system          pod/azure-cns-gjnr8                                        2/2     Running   0          93m
-kube-system          pod/azure-ip-masq-agent-s4v7h                              1/1     Running   0          93m
-kube-system          pod/azure-wi-webhook-controller-manager-5766c6884c-brlgc   1/1     Running   0          93m
-kube-system          pod/azure-wi-webhook-controller-manager-5766c6884c-vhw5d   1/1     Running   0          93m
-kube-system          pod/cloud-node-manager-k45dg                               1/1     Running   0          93m
-kube-system          pod/coredns-5bf45f87d-9nfkk                                1/1     Running   0          93m
-kube-system          pod/coredns-5bf45f87d-zrjbc                                1/1     Running   0          92m
-kube-system          pod/coredns-autoscaler-7467554f77-xb9v8                    1/1     Running   0          93m
-kube-system          pod/csi-azuredisk-node-2467r                               3/3     Running   0          93m
-kube-system          pod/csi-azurefile-node-wzvgd                               4/4     Running   0          93m
-kube-system          pod/konnectivity-agent-7bb6d76d45-nxjlg                    1/1     Running   0          54m
-kube-system          pod/konnectivity-agent-7bb6d76d45-twpd4                    1/1     Running   0          54m
-kube-system          pod/konnectivity-agent-autoscaler-5b658f6697-hj7w4         1/1     Running   0          93m
-kube-system          pod/kube-proxy-4jtkb                                       1/1     Running   0          93m
-kube-system          pod/metrics-server-dff79fd46-9zkpb                         2/2     Running   0          92m
-kube-system          pod/metrics-server-dff79fd46-ns9hg                         2/2     Running   0          92m
+argocd               pod/argocd-application-controller-0                        1/1     Running   0          49m
+argocd               pod/argocd-applicationset-controller-5f4cc5f454-zfhkx      1/1     Running   0          49m
+argocd               pod/argocd-notifications-controller-55486f974b-r2lmt       1/1     Running   0          49m
+argocd               pod/argocd-redis-84885db6b7-zlxrq                          1/1     Running   0          49m
+argocd               pod/argocd-repo-server-5c7765fcdb-jzxph                    1/1     Running   0          49m
+argocd               pod/argocd-server-6765898d87-qpjs9                         1/1     Running   0          49m
+cert-manager         pod/cert-manager-687c8dcfbb-p2cps                          1/1     Running   0          49m
+cert-manager         pod/cert-manager-cainjector-5bfdf76ddd-dhglv               1/1     Running   0          49m
+cert-manager         pod/cert-manager-webhook-578b8cbb44-r4f2d                  1/1     Running   0          49m
+colors               pod/colors-colors-demo-app-5ffff85675-zl8zk                1/1     Running   0          6m49s
+external-dns         pod/external-dns-5cd545c95d-szzkt                          1/1     Running   0          49m
+ingress-controller   pod/traefik-68895f75cb-dxv4r                               1/1     Running   0          49m
+kube-system          pod/azure-cns-lq4h4                                        2/2     Running   0          55m
+kube-system          pod/azure-ip-masq-agent-fzbbz                              1/1     Running   0          55m
+kube-system          pod/azure-wi-webhook-controller-manager-749d85cb4c-r7fqf   1/1     Running   0          56m
+kube-system          pod/azure-wi-webhook-controller-manager-749d85cb4c-wdw6g   1/1     Running   0          56m
+kube-system          pod/cloud-node-manager-xd99m                               1/1     Running   0          55m
+kube-system          pod/coredns-5bf45f87d-jl97q                                1/1     Running   0          56m
+kube-system          pod/coredns-5bf45f87d-nxrz4                                1/1     Running   0          55m
+kube-system          pod/coredns-autoscaler-7467554f77-hsvzk                    1/1     Running   0          56m
+kube-system          pod/csi-azuredisk-node-t48nq                               3/3     Running   0          55m
+kube-system          pod/csi-azurefile-node-nkzfz                               4/4     Running   0          55m
+kube-system          pod/konnectivity-agent-555fbb94d7-7zvvq                    1/1     Running   0          15m
+kube-system          pod/konnectivity-agent-555fbb94d7-mwmjd                    1/1     Running   0          15m
+kube-system          pod/konnectivity-agent-autoscaler-5b658f6697-6n5ks         1/1     Running   0          56m
+kube-system          pod/kube-proxy-w7rcg                                       1/1     Running   0          55m
+kube-system          pod/metrics-server-dff79fd46-kp5zx                         2/2     Running   0          55m
+kube-system          pod/metrics-server-dff79fd46-lmlqp                         2/2     Running   0          55m
 
-NAMESPACE   NAME                                               CLASS     HOSTS                                            ADDRESS        PORTS     AGE
-argocd      ingress.networking.k8s.io/argocd-server            traefik   argocd.project-x.sbx.vighsandor.az.cubix-pe.hu   9.223.49.134   80, 443   87m
-colors      ingress.networking.k8s.io/colors-colors-demo-app   traefik   colors.project-x.sbx.vighsandor.az.cubix-pe.hu   9.223.49.134   80, 443   86m
+NAMESPACE   NAME                                               CLASS     HOSTS                                            ADDRESS         PORTS     AGE
+argocd      ingress.networking.k8s.io/argocd-server            traefik   argocd.project-x.sbx.vighsandor.az.cubix-pe.hu   4.223.146.200   80, 443   49m
+colors      ingress.networking.k8s.io/colors-colors-demo-app   traefik   colors.project-x.sbx.vighsandor.az.cubix-pe.hu   4.223.146.200   80, 443   49m
 
 NAMESPACE   NAME                                        READY   AGE
-            clusterissuer.cert-manager.io/letsencrypt   True    86m
+            clusterissuer.cert-manager.io/letsencrypt   True    48m
 
 NAMESPACE      NAME                                                             TYPE                            DATA   AGE
-argocd         secret/argocd-notifications-secret                               Opaque                          0      87m
-argocd         secret/argocd-redis                                              Opaque                          1      87m
-argocd         secret/argocd-secret                                             Opaque                          1      87m
-argocd         secret/argocd-server-tls                                         kubernetes.io/tls               2      85m
-argocd         secret/sh.helm.release.v1.argocd-app-cert-manager.v1             helm.sh/release.v1              1      86m
-argocd         secret/sh.helm.release.v1.argocd-app-cluster-issuer.v1           helm.sh/release.v1              1      86m
-argocd         secret/sh.helm.release.v1.argocd-app-colors.v1                   helm.sh/release.v1              1      86m
-argocd         secret/sh.helm.release.v1.argocd-app-external-dns.v1             helm.sh/release.v1              1      86m
-argocd         secret/sh.helm.release.v1.argocd-app-traefik.v1                  helm.sh/release.v1              1      86m
-argocd         secret/sh.helm.release.v1.argocd-projects.v1                     helm.sh/release.v1              1      86m
-argocd         secret/sh.helm.release.v1.argocd.v1                              helm.sh/release.v1              1      88m
-cert-manager   secret/cert-manager-webhook-ca                                   Opaque                          3      86m
-cert-manager   secret/letsencrypt-account-key                                   Opaque                          1      86m
-colors         secret/colors-tls                                                kubernetes.io/tls               2      85m
-external-dns   secret/external-dns                                              Opaque                          1      86m
-kube-system    secret/azure-wi-webhook-server-cert                              Opaque                          3      94m
-kube-system    secret/bootstrap-token-0kr14c                                    bootstrap.kubernetes.io/token   4      93m
-kube-system    secret/konnectivity-certs                                        Opaque                          3      93m
-kube-system    secret/sh.helm.release.v1.aks-managed-overlay-upgrade-data.v46   helm.sh/release.v1              1      3m6s
-kube-system    secret/sh.helm.release.v1.aks-managed-overlay-upgrade-data.v47   helm.sh/release.v1              1      56s
-kube-system    secret/sh.helm.release.v1.aks-managed-workload-identity.v45      helm.sh/release.v1              1      2m35s
-kube-system    secret/sh.helm.release.v1.aks-managed-workload-identity.v46      helm.sh/release.v1              1      21s
+argocd         secret/argocd-notifications-secret                               Opaque                          0      49m
+argocd         secret/argocd-redis                                              Opaque                          1      50m
+argocd         secret/argocd-secret                                             Opaque                          1      49m
+argocd         secret/argocd-server-tls                                         kubernetes.io/tls               2      48m
+argocd         secret/sh.helm.release.v1.argocd.v1                              helm.sh/release.v1              1      50m
+argocd         secret/sh.helm.release.v1.cluster-root-app.v1                    helm.sh/release.v1              1      49m
+cert-manager   secret/cert-manager-webhook-ca                                   Opaque                          3      48m
+cert-manager   secret/letsencrypt-account-key                                   Opaque                          1      48m
+colors         secret/colors-tls                                                kubernetes.io/tls               2      48m
+external-dns   secret/external-dns                                              Opaque                          1      49m
+kube-system    secret/azure-wi-webhook-server-cert                              Opaque                          3      56m
+kube-system    secret/bootstrap-token-cno1hr                                    bootstrap.kubernetes.io/token   4      57m
+kube-system    secret/konnectivity-certs                                        Opaque                          3      56m
+kube-system    secret/sh.helm.release.v1.aks-managed-overlay-upgrade-data.v27   helm.sh/release.v1              1      3m11s
+kube-system    secret/sh.helm.release.v1.aks-managed-overlay-upgrade-data.v28   helm.sh/release.v1              1      66s
+kube-system    secret/sh.helm.release.v1.aks-managed-workload-identity.v27      helm.sh/release.v1              1      2m40s
+kube-system    secret/sh.helm.release.v1.aks-managed-workload-identity.v28      helm.sh/release.v1              1      29s
 
 NAMESPACE   NAME                           STATUS   AGE
-            namespace/argocd               Active   88m
-            namespace/cert-manager         Active   86m
-            namespace/colors               Active   86m
-            namespace/default              Active   94m
-            namespace/external-dns         Active   86m
-            namespace/ingress-controller   Active   86m
-            namespace/kube-node-lease      Active   94m
-            namespace/kube-public          Active   94m
-            namespace/kube-system          Active   94m
+            namespace/argocd               Active   50m
+            namespace/cert-manager         Active   49m
+            namespace/colors               Active   49m
+            namespace/default              Active   58m
+            namespace/external-dns         Active   49m
+            namespace/ingress-controller   Active   49m
+            namespace/kube-node-lease      Active   58m
+            namespace/kube-public          Active   58m
+            namespace/kube-system          Active   58m
 
-NAMESPACE   NAME                                     SYNC STATUS   HEALTH STATUS
-argocd      application.argoproj.io/cert-manager     Synced        Healthy
-argocd      application.argoproj.io/cluster-issuer   Synced        Healthy
-argocd      application.argoproj.io/colors           Synced        Healthy
-argocd      application.argoproj.io/external-dns     Synced        Healthy
-argocd      application.argoproj.io/traefik          Synced        Healthy
+NAMESPACE   NAME                                         SYNC STATUS   HEALTH STATUS
+argocd      application.argoproj.io/cert-manager         Synced        Healthy
+argocd      application.argoproj.io/cluster-issuer       Synced        Healthy
+argocd      application.argoproj.io/cluster-root-app     Synced        Healthy
+argocd      application.argoproj.io/colors               Synced        Healthy
+argocd      application.argoproj.io/external-dns         Synced        Healthy
+argocd      application.argoproj.io/product-namespaces   Synced        Healthy
+argocd      application.argoproj.io/traefik              Synced        Healthy
 
 NAMESPACE   NAME                              AGE
-argocd      appproject.argoproj.io/default    87m
-argocd      appproject.argoproj.io/platform   86m
-argocd      appproject.argoproj.io/product    86m
+argocd      appproject.argoproj.io/default    49m
+argocd      appproject.argoproj.io/platform   49m
+argocd      appproject.argoproj.io/product    49m
 ```
 
 ## Managed identity és federated credential
@@ -220,19 +188,16 @@ $ az identity list -o table
 ClientId                              IsolationScope    Location       Name                       PrincipalId                           ResourceGroup            TenantId
 ------------------------------------  ----------------  -------------  -------------------------  ------------------------------------  -----------------------  ------------------------------------
 ad1808f1-6eab-4c75-a439-21328ca6be52  None              swedencentral  github-repos               7421b6eb-d676-4343-a189-bf32652ee35d  course-baseline          c9b482b1-d17b-430e-bbe6-5d64ba800aa1
-8c7d29f6-ba65-4a9c-931a-be0f15099156  None              swedencentral  project-x-sbx-externaldns  9c0c933b-66d3-4494-a34e-7a12786f0f2a  project-x-sbx-aks        c9b482b1-d17b-430e-bbe6-5d64ba800aa1
-fbbae51e-3562-4b6e-9433-49c133e6b756  None              swedencentral  project-x-sbx-aks          6a3921a4-4d5c-4a58-9874-9489cbc3c265  project-x-sbx-aks        c9b482b1-d17b-430e-bbe6-5d64ba800aa1
-7e7312df-f535-45ab-a2ee-ba587352896c  None              swedencentral  project-x-sbx-agentpool    a63fabae-928e-4c6e-8cf0-f92b3ab46a85  project-x-sbx-aks-nodes  c9b482b1-d17b-430e-bbe6-5d64ba800aa1
-d1e419aa-a7a0-4b12-9042-470c768170b0  None              swedencentral  project-x-dev-externaldns  b4d5e283-b9ed-4267-904e-0d340d0a2c3a  project-x-dev-aks        c9b482b1-d17b-430e-bbe6-5d64ba800aa1
-8bd2eac8-b91d-4bdf-afeb-b1a12dda7876  None              swedencentral  project-x-dev-aks          dfd6b057-4be5-431c-b9a8-5f456d39708a  project-x-dev-aks        c9b482b1-d17b-430e-bbe6-5d64ba800aa1
-a3402dfc-ed8d-4586-9e20-ac4b228282bf  None              swedencentral  project-x-dev-agentpool    4af64b97-83c6-485a-bb1d-5c6d86185766  project-x-dev-aks-nodes  c9b482b1-d17b-430e-bbe6-5d64ba800aa1
+6e1a30dc-f459-4205-b3d5-38eb7e23cd83  None              swedencentral  project-x-sbx-externaldns  65096a0c-1ae5-4e38-a98c-0b9041b008f4  project-x-sbx-aks        c9b482b1-d17b-430e-bbe6-5d64ba800aa1
+ce9fbad8-89e0-435a-8019-9c17983d28f9  None              swedencentral  project-x-sbx-aks          2a157846-d05d-42bf-9cb6-e797864e1dc6  project-x-sbx-aks        c9b482b1-d17b-430e-bbe6-5d64ba800aa1
+41ec1579-140f-4254-a699-4c3f3a643fb8  None              swedencentral  project-x-sbx-agentpool    ce2db7c8-da23-4e3e-9231-d40689ed6a9b  project-x-sbx-aks-nodes  c9b482b1-d17b-430e-bbe6-5d64ba800aa1
 ```
 
 ```console
 $ az identity federated-credential list --resource-group project-x-sbx-aks --identity-name project-x-sbx-externaldns -o table
 Issuer                                                                                                                   Name          ResourceGroup      Subject
 -----------------------------------------------------------------------------------------------------------------------  ------------  -----------------  -----------------------------------------------
-https://swedencentral.oic.prod-aks.azure.com/c9b482b1-d17b-430e-bbe6-5d64ba800aa1/1837ce1a-e53f-40d8-b130-d5a84c1b98fd/  external-dns  project-x-sbx-aks  system:serviceaccount:external-dns:external-dns
+https://swedencentral.oic.prod-aks.azure.com/c9b482b1-d17b-430e-bbe6-5d64ba800aa1/f7ed8f19-dc36-479c-8296-9ec0ce2ace38/  external-dns  project-x-sbx-aks  system:serviceaccount:external-dns:external-dns
 ```
 
 ## Group and role assignment
@@ -241,12 +206,9 @@ https://swedencentral.oic.prod-aks.azure.com/c9b482b1-d17b-430e-bbe6-5d64ba800aa
 $ az ad group list -o table
 CreatedDateTime       Description                                DisplayName                    IsAssignableToRole    MailEnabled    MailNickname    RenewedDateTime       SecurityEnabled    SecurityIdentifier
 --------------------  -----------------------------------------  -----------------------------  --------------------  -------------  --------------  --------------------  -----------------  ----------------------------------------------------
-2026-11-22T16:51:35Z  project-x sbx környezet platformadminjai   project-x-sbx-platform-admins  False                 False          75a6d2a9-f      2026-11-22T16:51:35Z  True               S-1-12-1-12839806-1085059002-75819396-2174874129
-2026-11-22T16:51:35Z  project-x sbx környezet olvasói            project-x-sbx-readers          False                 False          c9811886-f      2026-11-22T16:51:35Z  True               S-1-12-1-1161050298-1180931574-625530301-1404343192
-2026-11-22T16:51:35Z  project-x sbx környezet fejlesztői (írás)  project-x-sbx-developers       False                 False          7e1d0bac-e      2026-11-22T16:51:35Z  True               S-1-12-1-2976719243-1272961042-3302304385-3775884531
-2026-11-22T18:09:06Z  project-x dev környezet platformadminjai   project-x-dev-platform-admins  False                 False          74091524-8      2026-11-22T18:09:06Z  True               S-1-12-1-3045378408-1205871726-4192286869-4120062537
-2026-11-22T18:09:06Z  project-x dev környezet fejlesztői (írás)  project-x-dev-developers       False                 False          e2dd2da0-6      2026-11-22T18:09:06Z  True               S-1-12-1-3153417266-1089359183-1718794933-686137215
-2026-11-22T18:09:06Z  project-x dev környezet olvasói            project-x-dev-readers          False                 False          2d0e760b-2      2026-11-22T18:09:06Z  True               S-1-12-1-3603027198-1109665296-392594604-4218563782
+2026-11-29T15:21:51Z  project-x sbx környezet fejlesztői (írás)  project-x-sbx-developers       False                 False          7496b2c3-a      2026-11-29T15:21:51Z  True               S-1-12-1-1714352731-1127836693-2105418394-3227001171
+2026-11-29T15:21:51Z  project-x sbx környezet olvasói            project-x-sbx-readers          False                 False          c8c43cf6-e      2026-11-29T15:21:51Z  True               S-1-12-1-1855885691-1236871720-2995960455-4210824327
+2026-11-29T15:21:51Z  project-x sbx környezet platformadminjai   project-x-sbx-platform-admins  False                 False          fffe6957-d      2026-11-29T15:21:51Z  True               S-1-12-1-2154310478-1132137659-3181301174-3054594435
 ```
 
 ```console
@@ -257,26 +219,16 @@ platformengineer_vighsandor.hu#EXT#@platformengineervighsandor.onmicrosoft.com  
 platformengineer_vighsandor.hu#EXT#@platformengineervighsandor.onmicrosoft.com  Storage Blob Data Contributor                /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/course-baseline/providers/Microsoft.Storage/storageAccounts/platencbvighsandor
 ad1808f1-6eab-4c75-a439-21328ca6be52                                            Owner                                        /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449
 ad1808f1-6eab-4c75-a439-21328ca6be52                                            Storage Blob Data Contributor                /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/course-baseline/providers/Microsoft.Storage/storageAccounts/platencbvighsandor
-8c7d29f6-ba65-4a9c-931a-be0f15099156                                            DNS Zone Contributor                         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-dns/providers/Microsoft.Network/dnsZones/project-x.sbx.vighsandor.az.cubix-pe.hu
-fbbae51e-3562-4b6e-9433-49c133e6b756                                            Network Contributor                          /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.Network/virtualNetworks/project-x-sbx-network/subnets/project-x-sbx-aks-nodes
-fbbae51e-3562-4b6e-9433-49c133e6b756                                            Contributor                                  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks-nodes
-ad1808f1-6eab-4c75-a439-21328ca6be52                                            Azure Kubernetes Service RBAC Cluster Admin  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
-project-x-sbx-readers                                                           Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
+ce9fbad8-89e0-435a-8019-9c17983d28f9                                            Network Contributor                          /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.Network/virtualNetworks/project-x-sbx-network/subnets/project-x-sbx-aks-nodes
+6e1a30dc-f459-4205-b3d5-38eb7e23cd83                                            DNS Zone Contributor                         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-dns/providers/Microsoft.Network/dnsZones/project-x.sbx.vighsandor.az.cubix-pe.hu
+ce9fbad8-89e0-435a-8019-9c17983d28f9                                            Contributor                                  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks-nodes
 project-x-sbx-readers                                                           Azure Kubernetes Service RBAC Reader         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
-project-x-sbx-platform-admins                                                   Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
 project-x-sbx-developers                                                        Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
-project-x-sbx-platform-admins                                                   Azure Kubernetes Service RBAC Cluster Admin  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
 project-x-sbx-developers                                                        Azure Kubernetes Service RBAC Writer         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
-8bd2eac8-b91d-4bdf-afeb-b1a12dda7876                                            Network Contributor                          /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.Network/virtualNetworks/project-x-dev-network/subnets/project-x-dev-aks-nodes
-d1e419aa-a7a0-4b12-9042-470c768170b0                                            DNS Zone Contributor                         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-dns/providers/Microsoft.Network/dnsZones/project-x.dev.vighsandor.az.cubix-pe.hu
-8bd2eac8-b91d-4bdf-afeb-b1a12dda7876                                            Contributor                                  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks-nodes
-project-x-dev-developers                                                        Azure Kubernetes Service RBAC Writer         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
-ad1808f1-6eab-4c75-a439-21328ca6be52                                            Azure Kubernetes Service RBAC Cluster Admin  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
-project-x-dev-platform-admins                                                   Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
-project-x-dev-readers                                                           Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
-project-x-dev-readers                                                           Azure Kubernetes Service RBAC Reader         /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
-project-x-dev-platform-admins                                                   Azure Kubernetes Service RBAC Cluster Admin  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
-project-x-dev-developers                                                        Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-dev-aks/providers/Microsoft.ContainerService/managedClusters/project-x-dev
+project-x-sbx-readers                                                           Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
+project-x-sbx-platform-admins                                                   Azure Kubernetes Service Cluster User Role   /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
+project-x-sbx-platform-admins                                                   Azure Kubernetes Service RBAC Cluster Admin  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
+ad1808f1-6eab-4c75-a439-21328ca6be52                                            Azure Kubernetes Service RBAC Cluster Admin  /subscriptions/a6d917d9-aa3b-4f2e-bdbc-d249a8fb8449/resourceGroups/project-x-sbx-aks/providers/Microsoft.ContainerService/managedClusters/project-x-sbx
 ```
 
 ```console
@@ -367,14 +319,10 @@ Workload Identity Control Plane                  94a5d03c-74ac-434c-babd-8f994ff
 aciapi                                           00a5be0e-2948-4d9c-9948-677f02bca13d  c5b17a4f-cc6f-4649-9480-684280a2af3a  2026-10-23T11:48:40Z
 github-repos                                     7421b6eb-d676-4343-a189-bf32652ee35d  ad1808f1-6eab-4c75-a439-21328ca6be52  2026-11-21T17:45:33Z
 networkcopilotRP                                 8a0ce803-94cb-4b75-aaaf-8c9dae9688a2  d66e9e8e-53a4-420c-866d-5bb39aaea675  2026-10-23T11:59:22Z
-project-x-dev-agentpool                          4af64b97-83c6-485a-bb1d-5c6d86185766  a3402dfc-ed8d-4586-9e20-ac4b228282bf  2026-11-22T18:10:53Z
-project-x-dev-aks                                dfd6b057-4be5-431c-b9a8-5f456d39708a  8bd2eac8-b91d-4bdf-afeb-b1a12dda7876  2026-11-22T18:09:32Z
-project-x-dev-argocd                             adbc8abc-039c-4290-a3ee-8f2993b685d1  5066014b-984c-458b-bdbf-a95110bd3edb  2026-11-22T18:23:35Z
-project-x-dev-externaldns                        b4d5e283-b9ed-4267-904e-0d340d0a2c3a  d1e419aa-a7a0-4b12-9042-470c768170b0  2026-11-22T18:09:32Z
-project-x-sbx-agentpool                          a63fabae-928e-4c6e-8cf0-f92b3ab46a85  7e7312df-f535-45ab-a2ee-ba587352896c  2026-11-22T16:53:28Z
-project-x-sbx-aks                                6a3921a4-4d5c-4a58-9874-9489cbc3c265  fbbae51e-3562-4b6e-9433-49c133e6b756  2026-11-22T16:52:02Z
-project-x-sbx-argocd                             a464a9a5-0b90-42ad-870e-49f8ea66b10a  b6cc0e75-ca3f-4eff-8af1-7c744111b6bb  2026-11-22T16:52:15Z
-project-x-sbx-externaldns                        9c0c933b-66d3-4494-a34e-7a12786f0f2a  8c7d29f6-ba65-4a9c-931a-be0f15099156  2026-11-22T16:52:02Z
+project-x-sbx-agentpool                          ce2db7c8-da23-4e3e-9231-d40689ed6a9b  41ec1579-140f-4254-a699-4c3f3a643fb8  2026-11-29T15:23:46Z
+project-x-sbx-aks                                2a157846-d05d-42bf-9cb6-e797864e1dc6  ce9fbad8-89e0-435a-8019-9c17983d28f9  2026-11-29T15:22:19Z
+project-x-sbx-argocd                             b9a52b9d-9956-4569-a24b-cf10bcc80a50  ad1415c3-938c-49ee-b08d-5c5b09c8bd9b  2026-11-29T15:52:29Z
+project-x-sbx-externaldns                        65096a0c-1ae5-4e38-a98c-0b9041b008f4  6e1a30dc-f459-4205-b3d5-38eb7e23cd83  2026-11-29T15:22:19Z
 ptm-cp-prod                                      a2d5bbfb-241c-4f9a-92b4-71474f8cd6f3  1387301c-59b7-4204-84b8-1b7559500626  2026-10-23T11:59:22Z
 ptm-prod                                         2d09e82d-6b93-4164-99cc-9c16ee8b36d5  9bc4cc98-c5f0-4916-b2ef-b55848ef0f48  2026-10-23T11:59:22Z
 ```
@@ -415,13 +363,17 @@ azurerm_subnet.aks_nodes
 azurerm_user_assigned_identity.aks
 azurerm_user_assigned_identity.external_dns
 azurerm_virtual_network.aks
+github_repository.argocd_resources
+github_repository_file.argocd["cert-manager"]
+github_repository_file.argocd["cluster-issuer"]
+github_repository_file.argocd["colors"]
+github_repository_file.argocd["external-dns"]
+github_repository_file.argocd["product-namespaces"]
+github_repository_file.argocd["project-platform"]
+github_repository_file.argocd["project-product"]
+github_repository_file.argocd["traefik"]
 helm_release.argocd
-helm_release.argocd_app["cert-manager"]
-helm_release.argocd_app["cluster-issuer"]
-helm_release.argocd_app["colors"]
-helm_release.argocd_app["external-dns"]
-helm_release.argocd_app["traefik"]
-helm_release.argocd_projects
+helm_release.root_app
 terraform_data.request
 terraform_data.workspace_guard
 time_sleep.argocd_app_cleanup
