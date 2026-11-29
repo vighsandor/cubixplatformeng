@@ -34,6 +34,3 @@ developers = {
 readers = {
   vighsandor = "platformengineer_vighsandor.hu#EXT#@platformengineervighsandor.onmicrosoft.com"
 }
-
-# A colors demóalkalmazás színe (6. heti feladat)
-demo_app_color = "red"
