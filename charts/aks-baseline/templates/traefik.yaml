@@ -1,0 +1,36 @@
+{{/*
+Ingress controller: Traefik (platform projekt)
+Konvenció: ingress-controller namespace, "traefik" IngressClass (a chart
+alapértelmezése), LoadBalancer service az Azure health probe-jával, minden
+HTTP kérés HTTPS-re irányítva.
+*/}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "aks-baseline.applicationMetadata" (list $ "traefik" "0") }}
+spec:
+  project: {{ include "aks-baseline.project.platform" . }}
+  destination:
+    server: {{ include "aks-baseline.destinationServer" . }}
+    namespace: ingress-controller
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 41.2.0
+    helm:
+      valuesObject:
+        service:
+          annotations:
+            # az Azure Load Balancer ezen az útvonalon ellenőrzi a Traefiket
+            service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: /healthz
+        ports:
+          web:
+            http:
+              # minden HTTP kérés HTTPS-re irányítva: a TLS kötelező
+              redirections:
+                entryPoint:
+                  to: websecure
+                  scheme: https
+                  permanent: true
+  {{- /* A Traefik CRD-i nagyok: kliensoldali apply-jal túllépnék az annotáció méretkorlátját */}}
+  {{- include "aks-baseline.syncPolicy" (list $ (list "CreateNamespace=true" "ServerSideApply=true")) | nindent 2 }}

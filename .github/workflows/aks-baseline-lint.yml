@@ -1,0 +1,46 @@
+# Az aks-baseline Helm chart ellenőrzése (charts/aks-baseline), ha a chart változik:
+#  - helm lint (a values.schema.json-nal együtt) a teszt-bemenettel,
+#  - helm template: renderelhető-e,
+#  - negatív teszt: kötelező paraméter nélkül a renderelésnek el kell buknia.
+name: aks-baseline chart
+
+on:
+  pull_request:
+    branches: [platformeng-w3]
+    paths: ["charts/aks-baseline/**", ".github/workflows/aks-baseline-lint.yml"]
+  push:
+    branches: [platformeng-w3]
+    paths: ["charts/aks-baseline/**", ".github/workflows/aks-baseline-lint.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: charts/aks-baseline
+
+jobs:
+  lint:
+    name: Helm lint (aks-baseline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+
+      - name: helm lint
+        run: helm lint . --strict -f ci/test-values.yaml
+
+      - name: helm template
+        run: |
+          helm template aks-baseline . --namespace argocd -f ci/test-values.yaml > /tmp/out.yaml
+          grep -E '^kind: ' /tmp/out.yaml | sort | uniq -c
+
+      - name: Negatív teszt (hiányzó kötelező paraméter)
+        run: |
+          if helm template aks-baseline . --namespace argocd > /dev/null 2>/tmp/err.txt; then
+            echo "HIBA: üres bemenettel a chartnak nem szabadna renderelődnie"; exit 1
+          fi
+          echo "Rendben, a chart elutasította:"; cat /tmp/err.txt

@@ -1,0 +1,19 @@
+# Teszt-bemenet a CI-hoz (helm lint / helm template). Kitalált azonosítók.
+projects:
+  product:
+    developerGroups:
+      - 00000000-0000-0000-0000-000000000001
+    namespaces:
+      - colors
+apps:
+  certManager:
+    letsencryptContactEmail: platformengineer@example.com
+  externalDns:
+    txtOwnerId: project-x-ci-example-com
+    domainFilters:
+      - project-x.ci.example.com
+    azure:
+      tenantId: 00000000-0000-0000-0000-000000000002
+      subscriptionId: 00000000-0000-0000-0000-000000000003
+      dnsResourceGroupName: project-x-ci-dns
+      workloadIdentityClientId: 00000000-0000-0000-0000-000000000004

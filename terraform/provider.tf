@@ -58,8 +58,8 @@ provider "azuread" {
 # felhasználómmal, a pipeline-ban a github-repos managed identityvel.
 provider "helm" {
   kubernetes = {
-    host                   = azurerm_kubernetes_cluster.aks.kube_config[0].host
-    cluster_ca_certificate = base64decode(azurerm_kubernetes_cluster.aks.kube_config[0].cluster_ca_certificate)
+    host                   = module.aks.host
+    cluster_ca_certificate = base64decode(module.aks.cluster_ca_certificate)
     exec = {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "kubelogin"
@@ -72,7 +72,13 @@ provider "helm" {
   }
 }
 
-# A környezet Argo CD-repóját (argocd-repo.tf) kezeli. A tokent a GITHUB_TOKEN
+variable "github_owner" {
+  description = "A GitHub-fiók, amelyben a környezet Argo CD-repója létrejön."
+  type        = string
+  default     = "vighsandor"
+}
+
+# A környezet Argo CD-repóját (modules/aks-baseline) kezeli. A tokent a GITHUB_TOKEN
 # környezeti változóból veszi: a pipeline-ban ez a TERRAFORM_GITHUB_TOKEN
 # secret, helyben például: export GITHUB_TOKEN=$(gh auth token)
 provider "github" {

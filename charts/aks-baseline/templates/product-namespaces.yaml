@@ -1,0 +1,21 @@
+{{/*
+A product-alkalmazások namespace-ei. A platform hozza létre őket, mert a
+product projekt cluster-szintű erőforrást (namespace-t sem) kezelhet, így a
+CreateNamespace=true szinkronopció sem működne neki.
+Biztosíték: a namespace törlése mindent visz, ami benne van, ezért a listából
+kivett namespace-t az Argo CD nem törli (Delete=false, Prune=false), csak
+elengedi; a törlés tudatos, kézi lépés.
+*/}}
+{{- range .Values.projects.product.namespaces }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ . }}
+  labels:
+    {{- include "aks-baseline.labels" $ | nindent 4 }}
+    platform.project-x/product: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+{{- end }}
