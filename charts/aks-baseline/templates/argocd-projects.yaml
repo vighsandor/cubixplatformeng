@@ -1,0 +1,70 @@
+{{/*
+Argo CD projektek
+ - platform: a közös infrastruktúra; cluster-szintű erőforrást is kezelhet
+   (CRD-k, ClusterRole-ok, webhookok, IngressClass, ClusterIssuer).
+ - product: a fejlesztők alkalmazásai; a platform namespace-eibe nem
+   telepíthet, cluster-szintű erőforrást (namespace-t sem) nem kezelhet.
+   A fejlesztők joga a projekt szerepkörében van, nem a globális RBAC-ban.
+A projektek az első hullámban jönnek létre (az Application-ök rájuk
+hivatkoznak), és véletlen törlés ellen védettek (Prune=false).
+*/}}
+{{- $platform := include "aks-baseline.project.platform" . -}}
+{{- $product := include "aks-baseline.project.product" . -}}
+{{- $server := include "aks-baseline.destinationServer" . -}}
+{{- $platformNamespaces := include "aks-baseline.platformNamespaces" . | fromYamlArray -}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $platform }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aks-baseline.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  description: Platformkomponensek (ingress, DNS, tanúsítványok)
+  sourceRepos:
+    - "*"
+  destinations:
+    {{- range $platformNamespaces }}
+    {{- if ne . $.Release.Namespace }}
+    - server: {{ $server }}
+      namespace: {{ . }}
+    {{- end }}
+    {{- end }}
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $product }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aks-baseline.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  description: A fejlesztők alkalmazásai
+  sourceRepos:
+    - "*"
+  destinations:
+    {{- range $platformNamespaces }}
+    - server: {{ $server }}
+      namespace: {{ printf "!%s" . | quote }}
+    {{- end }}
+    - server: {{ $server }}
+      namespace: "*"
+  # Nincs clusterResourceWhitelist: cluster-szintű erőforrás nem kezelhető.
+  roles:
+    - name: developer
+      description: Fejlesztők - a product projekt alkalmazásainak teljes kezelése
+      groups:
+        {{- toYaml .Values.projects.product.developerGroups | nindent 8 }}
+      policies:
+        - p, proj:{{ $product }}:developer, applications, *, {{ $product }}/*, allow
+        - p, proj:{{ $product }}:developer, logs, get, {{ $product }}/*, allow

@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Az 5. heti segédscript (segedscript/5-argocd-basics-5-homework.sh) futtatása
-# egy környezetre, a kimenet Markdownba gyűjtése (kimenetek/).
+# A kurzus segédscriptjének futtatása egy környezetre, a kimenet Markdownba
+# gyűjtése (kimenetek/).
 #
-#   ./scripts/segedscript-futtatas.sh [env]        # alapértelmezés: sbx
+#   ./scripts/segedscript-futtatas.sh [env] [segédscript]
+#     env           alapértelmezés: sbx
+#     segédscript   alapértelmezés: segedscript/7-templates-5-homework.sh (7. hét)
+#
+# A kimenet: kimenetek/segedscript-kimenet-<env>-w<hét>.md (a hét a segédscript
+# nevének elejéből jön, így a korábbi hetek kimenetei megmaradnak).
 #
 # A segédscriptet változatlanul hagyom. A futtatáshoz egy ideiglenes másolatban
 # csak a környezetfüggő neveket helyettesítem be:
@@ -24,8 +29,10 @@ PROJECT="project-x"
 BASE_ZONE="vighsandor.az.cubix-pe.hu"
 ZONE="${PROJECT}.${ENV}.${BASE_ZONE}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HELPER="${ROOT}/segedscript/5-argocd-basics-5-homework.sh"
-OUT="${ROOT}/kimenetek/segedscript-kimenet-${ENV}.md"
+HELPER="${2:-${ROOT}/segedscript/7-templates-5-homework.sh}"
+HELPER_NAME="$(basename "$HELPER")"
+WEEK="${HELPER_NAME%%-*}"
+OUT="${ROOT}/kimenetek/segedscript-kimenet-${ENV}-w${WEEK}.md"
 TF_DIR="${ROOT}/terraform"
 
 for cmd in az kubectl kubelogin terraform; do
@@ -50,12 +57,15 @@ sed -e "s|<domain>|${ZONE}|g" \
     -e "s|project-x-hw-externaldns|${PROJECT}-${ENV}-externaldns|g" \
     -e "s|project-x-sbx|${PROJECT}-${ENV}|g" \
     "$HELPER" > "$TMP"
+# A több sorra tördelt parancsokat (sor végi \) egy sorba fűzöm, hogy
+# parancsonként egy kódblokk legyen
+sed -i -e ':a' -e '/\\$/N; s/\\\n[[:space:]]*/ /; ta' "$TMP"
 
 mkdir -p "$(dirname "$OUT")"
 {
-  echo "# Erőforráslista – ${PROJECT} ${ENV} környezet (5. hét, Argo CD)"
+  echo "# Erőforráslista – ${PROJECT} ${ENV} környezet (${WEEK}. hét)"
   echo
-  echo "A kurzus segédscriptje (\`segedscript/5-argocd-basics-5-homework.sh\`) alapján, a(z) \`${ENV}\` környezetre futtatva."
+  echo "A kurzus segédscriptje (\`segedscript/${HELPER_NAME}\`) alapján, a(z) \`${ENV}\` környezetre futtatva."
   echo "Készült: $(date '+%Y-%m-%d %H:%M %Z'), \`scripts/segedscript-futtatas.sh ${ENV}\`."
   echo
   echo "A futtatáshoz behelyettesített nevek: \`<domain>\` → \`${ZONE}\`; \`project-x-hw-externaldns\` → \`${PROJECT}-${ENV}-externaldns\`."

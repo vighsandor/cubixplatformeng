@@ -1,0 +1,51 @@
+# =============================================================================
+# aks-baseline – bemeneti paraméterek
+#
+# Irányított szabadság: csak az a paraméter, ami környezetenként tényleg
+# változik (azonosítók, címek, csoportok). Minden más konvenció, és a chartban
+# van rögzítve: a komponensek namespace-ei, a chartok verziói, az IngressClass
+# (traefik), a ClusterIssuer neve (letsencrypt), a HTTP -> HTTPS átirányítás,
+# a szinkronizálás újrapróbálása. A kötelező mezőket és a formátumokat a
+# values.schema.json ellenőrzi: hibás bemenettel a chart nem renderelődik.
+# =============================================================================
+
+# Az Argo CD Application-ök automatikus szinkronizálása (AutoSync)
+autoSync:
+  enabled: true
+  selfHeal: true # a kézi módosítást visszaállítja
+  prune: true # a gitből eltűnt erőforrást törli
+
+projects:
+  product:
+    # Entra ID-csoportok (object ID), amelyek a product projekt "developer"
+    # szerepkörét kapják: a projekt alkalmazásainak teljes kezelése
+    developerGroups: []
+    # A fejlesztők alkalmazásainak namespace-ei. A platform hozza létre őket:
+    # a product projekt cluster-szintű erőforrást (namespace-t sem) kezelhet.
+    namespaces: []
+
+# Az Ingress controller (Traefik) nem paraméterezhető: hogy van és hogyan
+# működik, az a platform dolga, nem a felhasználóé.
+apps:
+  # cert-manager és a "letsencrypt" ClusterIssuer (HTTP-01, Traefik)
+  certManager:
+    letsencryptContactEmail: ""
+    # staging: bőkezű rate limit, de nem megbízható tanúsítvány
+    # production: megbízható tanúsítvány, szigorú rate limit
+    letsencryptEnvironment: staging
+
+  # External DNS: az Ingress-ek hosztneveit beírja az Azure DNS-zónába
+  # (workload identityvel, titok nélkül)
+  externalDns:
+    # A TXT-nyilvántartás tulajdonos-azonosítója (környezetenként egyedi)
+    txtOwnerId: ""
+    # Csak ezekben a zónákban dolgozhat
+    domainFilters: []
+    azure:
+      tenantId: ""
+      subscriptionId: ""
+      # A DNS-zóna resource groupja
+      dnsResourceGroupName: ""
+      # A managed identity client ID-ja (federated credential a
+      # system:serviceaccount:external-dns:external-dns subjectre)
+      workloadIdentityClientId: ""

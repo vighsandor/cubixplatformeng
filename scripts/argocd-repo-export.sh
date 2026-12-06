@@ -39,7 +39,7 @@ tar --exclude=.git -czf "$TGZ" -C "$TMP" "$REPO"
   echo "Repó: <${URL}> (ág: \`$(git rev-parse --abbrev-ref HEAD)\`, utolsó commit: \`$(git rev-parse --short HEAD)\`)"
   echo
   echo "Készült: $(date '+%Y-%m-%d %H:%M %Z'), \`scripts/argocd-repo-export.sh ${ENV}\`. A repót a Terraform írja"
-  echo "(\`terraform/argocd-repo.tf\`), az Argo CD gyökér-alkalmazása (\`cluster-root-app\`) az \`apps/\` könyvtárát követi."
+  echo "(\`terraform/modules/aks-baseline\`, \`terraform/demo-app.tf\`), az Argo CD gyökér-alkalmazása (\`cluster-root-app\`) az \`apps/\` könyvtárát követi."
   echo
   echo "## Történet"
   echo

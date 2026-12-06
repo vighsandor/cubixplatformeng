@@ -1,0 +1,172 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "aks-baseline values",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "autoSync",
+    "projects",
+    "apps"
+  ],
+  "definitions": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "dnsName": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?\\.)+[a-z]{2,}$"
+    },
+    "namespaceName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 63,
+      "not": {
+        "enum": [
+          "argocd",
+          "kube-system",
+          "kube-public",
+          "kube-node-lease",
+          "default",
+          "ingress-controller",
+          "external-dns",
+          "cert-manager"
+        ]
+      }
+    }
+  },
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "autoSync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "selfHeal": {
+          "type": "boolean"
+        },
+        "prune": {
+          "type": "boolean"
+        }
+      }
+    },
+    "projects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "product"
+      ],
+      "properties": {
+        "product": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "developerGroups",
+            "namespaces"
+          ],
+          "properties": {
+            "developerGroups": {
+              "description": "Entra ID-csoportok object ID-jai (a product projekt developer szerepköre)",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/definitions/uuid"
+              }
+            },
+            "namespaces": {
+              "description": "A product-alkalmazások namespace-ei (a platform namespace-ei tiltottak)",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/definitions/namespaceName"
+              }
+            }
+          }
+        }
+      }
+    },
+    "apps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "certManager",
+        "externalDns"
+      ],
+      "properties": {
+        "certManager": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "letsencryptContactEmail": {
+              "type": "string",
+              "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+            },
+            "letsencryptEnvironment": {
+              "type": "string",
+              "enum": [
+                "staging",
+                "production"
+              ]
+            }
+          },
+          "required": [
+            "letsencryptContactEmail"
+          ]
+        },
+        "externalDns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "txtOwnerId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][-a-z0-9]*$"
+            },
+            "domainFilters": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/dnsName"
+              }
+            },
+            "azure": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tenantId",
+                "subscriptionId",
+                "dnsResourceGroupName",
+                "workloadIdentityClientId"
+              ],
+              "properties": {
+                "tenantId": {
+                  "$ref": "#/definitions/uuid"
+                },
+                "subscriptionId": {
+                  "$ref": "#/definitions/uuid"
+                },
+                "dnsResourceGroupName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 90
+                },
+                "workloadIdentityClientId": {
+                  "$ref": "#/definitions/uuid"
+                }
+              }
+            }
+          },
+          "required": [
+            "txtOwnerId",
+            "domainFilters",
+            "azure"
+          ]
+        }
+      }
+    }
+  }
+}

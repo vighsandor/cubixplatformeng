@@ -1,0 +1,19 @@
+apiVersion: v2
+name: aks-baseline
+description: >-
+  A Project X platform alapcsomagja AKS-re: az Argo CD projektek (platform,
+  product), a product-namespace-ek és a platformkomponensek Argo CD
+  Application-jei (Traefik, cert-manager + Let's Encrypt ClusterIssuer,
+  External DNS).
+type: application
+# A chart verziója (SemVer): minden változtatásnál növelem
+version: 0.1.0
+# Az a baseline-állapot, amelyet a chart leír (a kurzus hete szerint)
+appVersion: "week7-baseline"
+keywords:
+  - aks
+  - argocd
+  - platform
+maintainers:
+  - name: vighsandor
+    email: platformengineer@vighsandor.hu

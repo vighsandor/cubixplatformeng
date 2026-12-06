@@ -1,0 +1,49 @@
+{{/*
+External DNS (platform projekt)
+Az Ingress-ek hosztneveit beírja a környezet Azure DNS-zónájába. Titok
+nélkül, workload identityvel jelentkezik be: a service account a managed
+identity client ID-ját kapja, az Azure oldali federated credential
+(Terraform) a system:serviceaccount:external-dns:external-dns subjectet
+fogadja el.
+Konvenció: external-dns namespace és service account, csak Ingress-forrás,
+sync policy (a törölt Ingress rekordja is törlődik), TXT-nyilvántartás.
+*/}}
+{{- $dns := .Values.apps.externalDns }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "aks-baseline.applicationMetadata" (list $ "external-dns" "0") }}
+spec:
+  project: {{ include "aks-baseline.project.platform" . }}
+  destination:
+    server: {{ include "aks-baseline.destinationServer" . }}
+    namespace: external-dns
+  source:
+    repoURL: https://kubernetes-sigs.github.io/external-dns/
+    chart: external-dns
+    targetRevision: 1.20.0
+    helm:
+      valuesObject:
+        logFormat: text
+        podLabels:
+          azure.workload.identity/use: "true"
+        sources:
+          - ingress
+        provider:
+          name: azure
+        policy: sync
+        registry: txt
+        triggerLoopOnEvent: true
+        txtOwnerId: {{ required "apps.externalDns.txtOwnerId kötelező" $dns.txtOwnerId }}
+        domainFilters:
+          {{- toYaml $dns.domainFilters | nindent 10 }}
+        serviceAccount:
+          name: external-dns
+          annotations:
+            azure.workload.identity/client-id: {{ required "apps.externalDns.azure.workloadIdentityClientId kötelező" $dns.azure.workloadIdentityClientId | quote }}
+        secretConfiguration:
+          enabled: true
+          mountPath: /etc/kubernetes
+          data:
+            azure.json: {{ dict "tenantId" $dns.azure.tenantId "subscriptionId" $dns.azure.subscriptionId "resourceGroup" $dns.azure.dnsResourceGroupName "useWorkloadIdentityExtension" true | toJson | quote }}
+  {{- include "aks-baseline.syncPolicy" (list $ (list "CreateNamespace=true")) | nindent 2 }}

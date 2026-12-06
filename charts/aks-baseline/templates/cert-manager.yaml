@@ -1,0 +1,65 @@
+{{/*
+cert-manager és a Let's Encrypt ClusterIssuer (platform projekt)
+Egy Application, két forrással: a cert-manager chart, és a ClusterIssuer a
+bedag/raw "csomagoló" charttal. A ClusterIssuer a 100-as hullámban jön, a
+cert-manager (CRD-k, webhook) után, amikor az már egészséges.
+Konvenció: cert-manager namespace, "letsencrypt" ClusterIssuer, HTTP-01
+ellenőrzés a Traefiken keresztül.
+*/}}
+{{- $email := required "apps.certManager.letsencryptContactEmail kötelező" .Values.apps.certManager.letsencryptContactEmail }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "aks-baseline.applicationMetadata" (list $ "cert-manager" "0") }}
+spec:
+  project: {{ include "aks-baseline.project.platform" . }}
+  destination:
+    server: {{ include "aks-baseline.destinationServer" . }}
+    namespace: cert-manager
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.19.4
+      helm:
+        valuesObject:
+          crds:
+            enabled: true
+          prometheus:
+            enabled: false
+    - repoURL: https://bedag.github.io/helm-charts
+      chart: raw
+      targetRevision: 2.0.2
+      helm:
+        valuesObject:
+          resources:
+            - apiVersion: cert-manager.io/v1
+              kind: ClusterIssuer
+              metadata:
+                name: letsencrypt
+                annotations:
+                  argocd.argoproj.io/sync-wave: "100"
+                  argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+              spec:
+                acme:
+                  email: {{ $email }}
+                  server: {{ include "aks-baseline.acmeServer" . }}
+                  privateKeySecretRef:
+                    name: letsencrypt-account-key
+                  solvers:
+                    - http01:
+                        ingress:
+                          ingressClassName: traefik
+  # A webhook namespaceSelectorát a Kubernetes utólag kiegészíti; enélkül az
+  # Application folyamatosan OutOfSync lenne
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      name: cert-manager-webhook
+      jsonPointers:
+        - /webhooks/0/namespaceSelector/matchExpressions
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      name: cert-manager-webhook
+      jsonPointers:
+        - /webhooks/0/namespaceSelector/matchExpressions
+  {{- include "aks-baseline.syncPolicy" (list $ (list "CreateNamespace=true" "ServerSideApply=true" "RespectIgnoreDifferences=true")) | nindent 2 }}
