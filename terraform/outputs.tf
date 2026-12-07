@@ -7,15 +7,15 @@ output "environment" {
 }
 
 output "aks_resource_group" {
-  value = module.aks.resource_group_name
+  value = azurerm_resource_group.aks.name
 }
 
 output "aks_name" {
-  value = module.aks.name
+  value = azurerm_kubernetes_cluster.aks.name
 }
 
 output "dns_zone_name" {
-  value = module.dns.zone_name
+  value = azurerm_dns_zone.env.name
 }
 
 output "groups" {
@@ -23,24 +23,24 @@ output "groups" {
 }
 
 output "demo_url" {
-  value = var.demo_app_enabled ? "https://colors.${module.dns.zone_name}" : null
+  value = var.demo_app_enabled ? "https://colors.${azurerm_dns_zone.env.name}" : null
 }
 
 output "connect_commands" {
   value = <<-EOT
-    az aks get-credentials -g ${module.aks.resource_group_name} -n ${module.aks.name} --overwrite-existing
+    az aks get-credentials -g ${azurerm_resource_group.aks.name} -n ${azurerm_kubernetes_cluster.aks.name} --overwrite-existing
     kubelogin convert-kubeconfig -l azurecli
   EOT
 }
 
 output "argocd_url" {
   description = "Az Argo CD felülete: belépés az Entra ID-fiókkal (LOG IN VIA ENTRA ID)."
-  value       = module.argocd.url
+  value       = local.argocd_url
 }
 
 output "argocd_entra_app" {
   description = "Az Argo CD Entra ID-alkalmazása (App registrations)."
-  value       = module.argocd.entra_app
+  value       = "${azuread_application.argocd.display_name} (client ID: ${azuread_application.argocd.client_id})"
 }
 
 output "request" {
@@ -49,11 +49,6 @@ output "request" {
 }
 
 output "argocd_resources_repo" {
-  description = "A környezet Argo CD-repója (app of apps): apps/aks-baseline.yaml (platform) és a fejlesztők alkalmazásai."
-  value       = module.aks_baseline.repository_html_url
-}
-
-output "aks_baseline_chart" {
-  description = "A környezetre telepített aks-baseline chart (repó @ verzió)."
-  value       = module.aks_baseline.chart
+  description = "A környezet Argo CD-repója (app of apps): ide írja a Terraform a leírókat."
+  value       = github_repository.argocd_resources.html_url
 }

@@ -1,10 +1,7 @@
 # -----------------------------------------------------------------------------
-# Demóalkalmazás (colors) – a "fejlesztőcsapat" alkalmazása, nem a platformé
-#
-# Nem része az aks-baseline-nak: a környezet Argo CD-repójába külön fájlként
-# kerül (apps/colors.yaml), a product projektbe, ahogy egy fejlesztőcsapat is
-# tenné. A namespace-ét a platform adja (product_namespaces).
-# Füstteszt: Ingress -> External DNS -> DNS-rekord -> Traefik -> TLS -> Pod.
+# Demóalkalmazás (füstteszt) – Argo CD Application a product projektben.
+# Igazolja, hogy a teljes lánc működik:
+# Ingress -> External DNS -> DNS-rekord -> Traefik -> TLS (cert-manager) -> Pod
 # -----------------------------------------------------------------------------
 
 variable "demo_app_enabled" {
@@ -25,55 +22,23 @@ variable "demo_app_color" {
 }
 
 locals {
-  colors_application = {
-    apiVersion = "argoproj.io/v1alpha1"
-    kind       = "Application"
-    metadata = {
-      name        = "colors"
-      namespace   = module.argocd.namespace
-      finalizers  = ["resources-finalizer.argocd.argoproj.io"]
-      annotations = { "argocd.argoproj.io/sync-wave" = "0" }
-    }
-    spec = {
-      project = "product"
-      destination = {
-        server    = "https://kubernetes.default.svc"
-        namespace = "colors"
-      }
-      source = {
-        repoURL        = "oci://docker.io/ecklm/colors-demo-app"
-        targetRevision = "1.0.0"
-        path           = "."
-        helm = {
-          valuesObject = merge(
-            {
-              ingress = {
-                host        = "colors.${module.dns.zone_name}"
-                annotations = { "cert-manager.io/cluster-issuer" = "letsencrypt" }
-              }
-            },
-            var.demo_app_color != "" ? { image = { tag = var.demo_app_color } } : {},
-          )
+  app_colors = {
+    project   = local.argocd_project_product
+    wave      = "0"
+    namespace = "colors"
+    repo_url  = "oci://docker.io/ecklm/colors-demo-app"
+    chart     = "" # OCI-forrásnál a chart a repó gyökerében van (path: .)
+    revision  = "1.0.0"
+    values = yamlencode(merge(
+      {
+        ingress = {
+          host        = "colors.${azurerm_dns_zone.env.name}"
+          annotations = { "cert-manager.io/cluster-issuer" = "letsencrypt" }
         }
-      }
-      syncPolicy = {
-        automated = { enabled = true, prune = true, selfHeal = true }
-        retry = {
-          limit   = 10
-          backoff = { duration = "15s", factor = 2, maxDuration = "5m" }
-        }
-      }
-    }
+      },
+      var.demo_app_color != "" ? { image = { tag = var.demo_app_color } } : {},
+    ))
+    sync_options       = []
+    ignore_differences = yamlencode([])
   }
-}
-
-resource "github_repository_file" "colors" {
-  count = var.demo_app_enabled ? 1 : 0
-
-  repository          = module.aks_baseline.repository_name
-  branch              = "main"
-  file                = "${module.aks_baseline.apps_dir}/colors.yaml"
-  content             = yamlencode(local.colors_application)
-  commit_message      = "colors: Argo CD Application (${local.resource_basename})"
-  overwrite_on_create = true
 }

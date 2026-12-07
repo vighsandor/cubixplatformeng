@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
-# DNS szolgáltatás – a modules/dns felhasználása: a környezet alzónája, az
-# NS-delegáció és az External DNS Azure-oldali identitása
+# DNS: a környezet alzónája és az NS-delegáció a szülőzónában
+# (a rekordokat az External DNS kezeli, lásd external-dns.tf)
 # -----------------------------------------------------------------------------
 
 variable "parent_zone_name" {
@@ -15,18 +15,33 @@ variable "parent_zone_resource_group" {
   default     = "course-baseline"
 }
 
-module "dns" {
-  source = "./modules/dns"
+locals {
+  child_zone_label = "${var.project_name}.${var.env_name}"
+  child_zone_name  = "${local.child_zone_label}.${var.parent_zone_name}"
+}
 
-  resource_basename          = local.resource_basename
-  location                   = var.location
-  tags                       = local.common_tags
-  zone_label                 = "${var.project_name}.${var.env_name}"
-  parent_zone_name           = var.parent_zone_name
-  parent_zone_resource_group = var.parent_zone_resource_group
+data "azurerm_dns_zone" "parent" {
+  name                = var.parent_zone_name
+  resource_group_name = var.parent_zone_resource_group
+}
 
-  # Az External DNS identitása a cluster resource groupjába kerül, és a
-  # cluster OIDC-kibocsátóját fogadja el
-  external_dns_identity_resource_group_name = module.aks.resource_group_name
-  oidc_issuer_url                           = module.aks.oidc_issuer_url
+resource "azurerm_resource_group" "dns" {
+  name     = "${local.resource_basename}-dns"
+  location = var.location
+  tags     = local.common_tags
+}
+
+resource "azurerm_dns_zone" "env" {
+  name                = local.child_zone_name
+  resource_group_name = azurerm_resource_group.dns.name
+  tags                = local.common_tags
+}
+
+resource "azurerm_dns_ns_record" "delegation" {
+  name                = local.child_zone_label
+  zone_name           = data.azurerm_dns_zone.parent.name
+  resource_group_name = data.azurerm_dns_zone.parent.resource_group_name
+  ttl                 = 3600
+  records             = azurerm_dns_zone.env.name_servers
+  tags                = local.common_tags
 }
