@@ -1,0 +1,136 @@
+# =============================================================================
+# Kérészéletű környezetek éjszakai takarítása
+#
+# Minden este lebont minden pr<szám> nevű környezetet (= Terraform workspace),
+# akár nyitott még a PR, akár nem: éjszaka senki nem használja, és ami a PR
+# lezárásakor valamiért megmaradt, az is itt tűnik el. A nyitott PR következő
+# commitja (push) újra létrehozza (ephemeral-env.yml).
+#
+# A stabil környezeteket (sbx, dev, ...) a névkonvenció védi: csak a
+# ^pr[0-9]+$ nevű workspace-ek kerülnek a listára (és a Terraform nem enged
+# stabil környezetet pr<szám> névvel létrehozni: common.tf, workspace_guard).
+#
+# Kézi indítás (pl. a bemutatóhoz): Actions -> Ephemeral cleanup -> Run
+# workflow; opcionálisan csak egy környezetre (pl. pr21).
+# =============================================================================
+name: Ephemeral cleanup
+run-name: >-
+  Kérészéletű környezetek takarítása
+  (${{ github.event_name == 'schedule' && 'éjszakai' || 'kézi' }}${{ inputs.environment && format(', {0}', inputs.environment) || '' }})
+
+on:
+  schedule:
+    # 19:07 UTC = 20:07 budapesti idő télen (nyári időszámításkor 21:07); nem
+    # egész órára, mert akkor a GitHub ütemezője a legterheltebb
+    - cron: "7 19 * * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Csak ez a környezet (pl. pr21); üresen az összes pr<szám>"
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  GITHUB_TOKEN: ${{ secrets.TERRAFORM_GITHUB_TOKEN }}
+
+defaults:
+  run:
+    working-directory: terraform
+
+jobs:
+  list:
+    name: Kérészéletű környezetek listája
+    runs-on: ubuntu-latest
+    outputs:
+      envs: ${{ steps.list.outputs.envs }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/terraform-setup
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Terraform init
+        run: terraform init
+
+      - id: list
+        name: A pr<szám> workspace-ek
+        env:
+          ONLY: ${{ inputs.environment }}
+        run: |
+          all=$(terraform workspace list | tr -d ' *' | grep -E '^pr[0-9]+$' || true)
+          if [[ -n "$ONLY" ]]; then
+            [[ "$ONLY" =~ ^pr[0-9]+$ ]] || { echo "::error::Csak pr<szám> környezet adható meg: '$ONLY'"; exit 1; }
+            all=$(grep -x "$ONLY" <<<"$all" || true)
+          fi
+          # üres mátrixot a GitHub nem fogad el, ezért "nincs" esetén egy jelölőérték
+          envs=$(jq -R 'select(length > 0)' <<<"$all" | jq -cs 'if length == 0 then ["-"] else . end')
+          echo "Lebontandó kérészéletű környezetek: $envs"
+          {
+            echo "## Kérészéletű környezetek takarítása"
+            echo "Lebontandó: \`$envs\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "envs=$envs" >> "$GITHUB_OUTPUT"
+
+  destroy:
+    name: Lebontás (${{ matrix.env }})
+    needs: list
+    if: needs.list.outputs.envs != '["-"]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.list.outputs.envs) }}
+    # ugyanaz a csoport, mint a PR futásaiban: nem bont le félkész apply alól
+    concurrency:
+      group: terraform-apply-${{ matrix.env }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/terraform-setup
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: destroy
+        uses: ./.github/actions/ephemeral-destroy
+        with:
+          env: ${{ matrix.env }}
+
+      - name: Hozzászólás a PR-hez
+        if: always()
+        working-directory: .
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ENV_NAME: ${{ matrix.env }}
+          JOB_STATUS: ${{ job.status }}
+          RESULT: ${{ steps.destroy.outputs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pr="${ENV_NAME#pr}"
+          state=$(gh pr view "$pr" --json state -q .state 2>/dev/null || echo "?")
+          if [[ "$JOB_STATUS" != "success" ]]; then
+            msg="az éjszakai takarítás NEM tudta lebontani a környezetet ($JOB_STATUS)."
+          elif [[ "$RESULT" != "destroyed" ]]; then
+            exit 0 # közben már lebontották (pl. a PR lezárása): nincs mit jelenteni
+          elif [[ "$state" == "OPEN" ]]; then
+            msg="az éjszakai takarítás lebontotta a környezetet. A PR következő commitja (push) újra létrehozza."
+          else
+            msg="az éjszakai takarítás lebontotta a környezetet (a PR már nem nyitott: $state)."
+          fi
+          gh pr comment "$pr" --body "**\`$ENV_NAME\`**: $msg [Futás]($RUN_URL)"

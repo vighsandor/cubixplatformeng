@@ -22,3 +22,4 @@ plan-ben is látszik (terraform_data.request).
 - [ ] Merge után: a sandbox (`sbx`) apply-ja sikeres, ott minden rendben (Argo CD: *Synced* / *Healthy*)
 - [ ] Csak ezután: a továbbvitel jóváhagyva (*Review deployments* / `scripts/jovahagyas.sh`), az apply sikeres
 - [ ] Az Argo CD-be Entra ID-val be lehet lépni, átadó üzenet elküldve
+- [ ] A PR saját környezete (`pr<szám>`) elkészült (hozzászólás a PR-en), és ott minden működik

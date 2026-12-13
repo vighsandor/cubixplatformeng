@@ -1,0 +1,111 @@
+# A platformkomponensek Application-jei (traefik, cert-manager, external-dns)
+suite: Platformkomponensek
+templates:
+  - templates/traefik.yaml
+  - templates/cert-manager.yaml
+  - templates/external-dns.yaml
+release:
+  name: aks-baseline
+  namespace: argocd
+values:
+  - ../ci/test-values.yaml
+tests:
+  - it: mindhárom Application a platform projektben, finalizerrel és AutoSynccel
+    asserts:
+      - isKind:
+          of: Application
+      - equal:
+          path: spec.project
+          value: platform
+      - contains:
+          path: metadata.finalizers
+          content: resources-finalizer.argocd.argoproj.io
+      - equal:
+          path: spec.syncPolicy.automated
+          value:
+            enabled: true
+            prune: true
+            selfHeal: true
+      - contains:
+          path: spec.syncPolicy.syncOptions
+          content: CreateNamespace=true
+
+  - it: az AutoSync kikapcsolható (pl. hibaelhárításhoz)
+    template: templates/traefik.yaml
+    set:
+      autoSync.enabled: false
+    asserts:
+      - equal:
+          path: spec.syncPolicy.automated.enabled
+          value: false
+
+  - it: a Traefik a konvenció szerinti namespace-be megy, rögzített verzióval
+    template: templates/traefik.yaml
+    asserts:
+      - equal:
+          path: spec.destination.namespace
+          value: ingress-controller
+      - equal:
+          path: spec.source.targetRevision
+          value: 41.2.0
+      - equal:
+          path: spec.source.helm.valuesObject.ports.web.http.redirections.entryPoint.to
+          value: websecure
+
+  - it: a ClusterIssuer a cert-manager második forrása, a 100-as hullámban (a cert-manager után)
+    template: templates/cert-manager.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.sources
+          count: 2
+      - equal:
+          path: spec.sources[1].chart
+          value: raw
+      - equal:
+          path: spec.sources[1].helm.valuesObject.resources[0].kind
+          value: ClusterIssuer
+      - equal:
+          path: spec.sources[1].helm.valuesObject.resources[0].metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: "100"
+      - equal:
+          path: spec.sources[1].helm.valuesObject.resources[0].spec.acme.email
+          value: platformengineer@example.com
+
+  - it: alapból a Let's Encrypt staging végpontját használja
+    template: templates/cert-manager.yaml
+    asserts:
+      - equal:
+          path: spec.sources[1].helm.valuesObject.resources[0].spec.acme.server
+          value: https://acme-staging-v02.api.letsencrypt.org/directory
+
+  - it: production környezetben a megbízható (production) végpontot használja
+    template: templates/cert-manager.yaml
+    set:
+      apps.certManager.letsencryptEnvironment: production
+    asserts:
+      - equal:
+          path: spec.sources[1].helm.valuesObject.resources[0].spec.acme.server
+          value: https://acme-v02.api.letsencrypt.org/directory
+
+  - it: az External DNS a workload identityt és a környezet zónáját kapja
+    template: templates/external-dns.yaml
+    asserts:
+      - equal:
+          path: spec.source.helm.valuesObject.serviceAccount.name
+          value: external-dns
+      - equal:
+          path: spec.source.helm.valuesObject.serviceAccount.annotations["azure.workload.identity/client-id"]
+          value: 00000000-0000-0000-0000-000000000004
+      - equal:
+          path: spec.source.helm.valuesObject.domainFilters
+          value:
+            - project-x.ci.example.com
+      - equal:
+          path: spec.source.helm.valuesObject.txtOwnerId
+          value: project-x-ci-example-com
+      - matchRegex:
+          path: spec.source.helm.valuesObject.secretConfiguration.data["azure.json"]
+          pattern: '"resourceGroup":"project-x-ci-dns"'
+      - matchRegex:
+          path: spec.source.helm.valuesObject.secretConfiguration.data["azure.json"]
+          pattern: '"useWorkloadIdentityExtension":true'

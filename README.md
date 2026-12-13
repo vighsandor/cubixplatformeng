@@ -1,30 +1,46 @@
 # Cubix Platform Engineering – Project X miniplatform
 
-**7. hét: Template-ek** (tag: `week7-baseline`, fő ág: `platformeng-w3`)
+**8. hét: Dinamikus (kérészéletű) környezetek** (tag: `week8-ephemeral-envs`, fő ág: `platformeng-w3`)
 
-A Project X fejlesztői pull requesttel igényelnek környezetet. A GitHub Actions pipeline pull requestre `fmt` + `validate` + `plan` lépést futtat, a fő ágra merge után `apply`-t (először a sandboxra, a többi környezetre jóváhagyással). A 7. héttől a kód **template-ekből** épül:
+A Project X fejlesztői pull requesttel igényelnek környezetet. A GitHub Actions pipeline pull requestre `fmt` + `validate` + `plan` lépést futtat, a fő ágra merge után `apply`-t (először a sandboxra, a többi környezetre jóváhagyással). A kód template-ekből épül: Terraform-modulok (`terraform/modules/`) és a platform Helm chartja ([`charts/aks-baseline`](charts/aks-baseline)).
 
-- **Terraform-modulok** (`terraform/modules/`): `aks`, `dns`, `argocd`, `aks-baseline`. A root modul (`terraform/`) csak összeköti őket a környezet bemeneteivel.
-- **A platform Helm chartja: [`charts/aks-baseline`](charts/aks-baseline)** (ugyanebben a repóban). Az Argo CD projektek, a product-namespace-ek, a Traefik, a cert-manager + ClusterIssuer és az External DNS ebben vannak; a Terraform már csak ezt az egy chartot telepíti (`apps/aks-baseline.yaml` a környezet Argo CD-repójában), és átadja neki a környezetfüggő értékeket.
+A 8. héttől **minden pull request saját, kérészéletű környezetet kap**: `pr<a PR száma>`. Ugyanabból a kódból és modulokból épül, mint a stabil környezetek, és a PR commitjának chartját telepíti, így minden változás a merge előtt élő clusteren is kipróbálható.
+
+| Mikor | Mi történik | Workflow |
+|---|---|---|
+| PR megnyitása, újranyitása, új commit | a `pr<szám>` környezet létrejön / frissül | [`ephemeral-env.yml`](.github/workflows/ephemeral-env.yml) |
+| PR lezárása (merge-dzsel vagy anélkül) | a környezet lebomlik, a workspace-e törlődik | [`ephemeral-env.yml`](.github/workflows/ephemeral-env.yml) |
+| minden este 20:07 | minden `pr<szám>` környezet lebomlik (a PR következő commitja újra létrehozza) | [`ephemeral-cleanup.yml`](.github/workflows/ephemeral-cleanup.yml) |
+
+Minden futás hozzászól a PR-hez (elindult / elkészült a címekkel / lebontva), így a PR-en végigkövethető a környezet élete.
 
 ## Leadott anyagok
 
 | Elvárás | Hol található |
 |---|---|
-| Az AKS baseline Helm chart, `week7-baseline` taggel | [`charts/aks-baseline`](charts/aks-baseline) (projektek: `templates/argocd-projects.yaml`; ingress controller: `traefik.yaml`; cert-manager + ClusterIssuer: `cert-manager.yaml`; External DNS: `external-dns.yaml`; bemenet: `values.yaml` + `values.schema.json`; ellenőrzés: [`.github/workflows/aks-baseline-lint.yml`](.github/workflows/aks-baseline-lint.yml)). A tag ezen a repón: `week7-baseline` |
-| A Terraform a régiek helyett csak az aks-baseline-t telepíti | [`terraform/aks-baseline.tf`](terraform/aks-baseline.tf) → [`terraform/modules/aks-baseline`](terraform/modules/aks-baseline) (`apps/aks-baseline.yaml` + a gyökér-alkalmazás). A demóalkalmazás nem része: [`terraform/demo-app.tf`](terraform/demo-app.tf) a „fejlesztőcsapat” külön fájlja (`apps/colors.yaml`) |
-| A Terraform-kód modulokra bontása | [`terraform/modules/aks`](terraform/modules/aks), [`dns`](terraform/modules/dns), [`argocd`](terraform/modules/argocd), [`aks-baseline`](terraform/modules/aks-baseline); a futó környezetek state-jének költöztetése: [`terraform/migracio.tf`](terraform/migracio.tf) (`moved`) |
-| A segédscript alapján az erőforrások listája | [`kimenetek/segedscript-kimenet-sbx-w7.md`](kimenetek/segedscript-kimenet-sbx-w7.md) (segédscript: [`segedscript/7-templates-5-homework.sh`](segedscript/7-templates-5-homework.sh), futtató: [`scripts/segedscript-futtatas.sh`](scripts/segedscript-futtatas.sh)) |
-| Frissített leírás | [`dokumentacio/kornyezetigenyles.md`](dokumentacio/kornyezetigenyles.md) (7.0) |
+| A Terraform-repó `week8-ephemeral-envs` taggel | ez a repó, tag: `week8-ephemeral-envs` |
+| GitHub workflow, ami pull requestre legyárt egy környezetet, és lezáráskor (merge-dzsel vagy anélkül) lebontja | [`.github/workflows/ephemeral-env.yml`](.github/workflows/ephemeral-env.yml) (a közös lebontás: [`.github/actions/ephemeral-destroy`](.github/actions/ephemeral-destroy/action.yml)); a környezet bemenete: [`terraform/environments/ephemeral/pr.tfvars`](terraform/environments/ephemeral/pr.tfvars), [`terraform/ephemeral.tf`](terraform/ephemeral.tf) |
+| A környezetek minden este törlődnek | [`.github/workflows/ephemeral-cleanup.yml`](.github/workflows/ephemeral-cleanup.yml) |
+| Egy pull request, amin nyomon követhető a folyamat | a beadásban megadott PR: a hozzászólásai és a *Checks* fül futásai |
+| Frissített leírás | [`dokumentacio/kornyezetigenyles.md`](dokumentacio/kornyezetigenyles.md) (8.0; a PR-környezetek: 2.5, 3.8, 4.10) |
 
 ## Döntések
 
-- **Irányított szabadság.** A chart csak azt kérdezi, ami környezetenként tényleg más: a fejlesztők csoportja, a product-namespace-ek, a Let's Encrypt kapcsolattartó és az External DNS azonosítói. Konvenció (nem paraméter): mi van a baseline-ban, a namespace-ek, a chartverziók, az IngressClass, a ClusterIssuer. A Let's Encrypt környezete számolt érték (`prod` → production, minden más → staging). A bemenetet a `values.schema.json` kényszeríti ki: kötelező mezők, formátumok, és platform-namespace nem lehet product-namespace.
-- **Egy repó, egy folyamat.** A chart ugyanebben a repóban van, és ugyanúgy pull requesttel változik, mint a Terraform-kód; a környezetek a fő ágat követik (`aks_baseline_revision`), szükség esetén egy tagre rögzíthetők.
-- **A ClusterIssuer a cert-manager Application második forrása**, a 100-as szinkronizálási hullámban: csak a kész cert-manager (CRD, webhook) után jön létre.
-- **A 6. heti visszajelzés alapján** megtartottam a projektszerepköröket és a generált Application-öket, engedélyezett namespace-eket; a generálás most a Terraformból a Helm-template-ekbe költözött.
+- **Konvenció a stabil környezetektől való megkülönböztetésre:** a `pr<szám>` név (workspace, erőforrásnevek, DNS) a kérészéletű környezeteké. Az éjszakai takarítás ez alapján választ, ezért a Terraform nem enged stabil környezetet ilyen névvel (és PR-környezetet más névvel) létrehozni. A PR-környezetek közös bemenete egy alkönyvtárban van (`environments/ephemeral/`), így a stabil környezetek listájára nem kerülnek fel; az Azure-ban a `lifecycle = ephemeral` és `pull_request = #<szám>` címke jelöli őket.
+- **Ugyanaz a kód, nincs külön plan és jóváhagyás:** a PR-környezet pontosan azt építi, amit a merge után az sbx kapna; a környezet a PR-é, este úgyis eltűnik.
+- **Minden este, kivétel nélkül:** a takarítás nem nézi, nyitott-e még a PR. Ez kényszerít: a PR-környezetben semmit nem lehet kézzel összerakni, ami kell, annak a kódban a helye. Ami a lezáráskor valamiért megmaradt, azt is eltünteti.
+- **Miért éri meg:** egy hosszú életű környezet ára (a kurzus modelljében havi kb. 1,85 millió Ft) kb. 360 kétórás PR-környezet ára, a várakozás pedig napi 10 emberóránál már többe kerül, mint maga a környezet (leírás: 4.10).
+- **Kvóta:** az sbx mellett egyszerre egy PR-környezet fér el (2 + 2 vCPU a 4 vCPU-s DASv5-kvótából).
 
-## Korábbi hetek
+**A 7. heti visszajelzések alapján:**
+
+- A modulok kimenetei egész objektumok (`module.aks.cluster`, `module.dns.zone`, `module.argocd.release`, `module.aks_baseline.repository` …); a hívó azt használja belőlük, amire szüksége van.
+- A modulokon belül témánként külön fájlok (pl. `modules/aks`: `cluster.tf`, `network.tf`, `identity.tf`, `rbac.tf`).
+- A lefutott `moved` blokkokat (`migracio.tf`) töröltem; ha újra kell ilyen, oda kerül, ahol az érintett modult hívom.
+- A chart sémája a JSON Schema `format` kulcsszavát használja (`uuid`, `email`, `hostname`) a reguláris kifejezések helyett, és nincs benne `definitions` (minden szabály ott van, ahol használom).
+- A chartot **helm unittest** esetek ellenőrzik ([`charts/aks-baseline/tests/`](charts/aks-baseline/tests)), a CI-ban ([`aks-baseline-lint.yml`](.github/workflows/aks-baseline-lint.yml)).
+
+## Hetek és tagek
 
 | Hét | Tag | Tartalom |
 |---|---|---|
@@ -33,6 +49,7 @@ A Project X fejlesztői pull requesttel igényelnek környezetet. A GitHub Actio
 | 5. | `week5-argocd-basics` | Argo CD, Application-ök Terraformból, Entra ID-belépés, lépcsőzetes apply |
 | 6. | `week6-gitops` | App of apps, környezetenkénti Argo CD-repó, minden változás egy commit |
 | 7. | `week7-baseline` | Terraform-modulok, a platform Helm chartja (`aks-baseline`), irányított szabadság |
+| 8. | `week8-ephemeral-envs` | Kérészéletű környezet pull requestenként, éjszakai takarítás; helm unittest |
 
 ## Gyorsindítás
 
@@ -45,4 +62,4 @@ gh auth login && ./bootstrap/02-github-repo.sh secrets     # egyszer: repo secre
 ./bootstrap/02-github-repo.sh ruleset                      # egyszer, az első sikeres futás után
 ```
 
-Egy környezet igénylése: ág, `terraform/environments/<env>.tfvars` a sablonból, pull request (lásd a leírás 3. fejezetét). Lebontás: `./scripts/lebontas.sh <env>`.
+Egy környezet igénylése: ág, `terraform/environments/<env>.tfvars` a sablonból, pull request (lásd a leírás 3. fejezetét). Lebontás: `./scripts/lebontas.sh <env>`. A PR-környezetekhez nincs teendő (kézi takarítás: `gh workflow run ephemeral-cleanup.yml --ref platformeng-w3`).

@@ -1,0 +1,95 @@
+# Az Argo CD projektek (templates/argocd-projects.yaml)
+suite: Argo CD projektek
+templates:
+  - templates/argocd-projects.yaml
+release:
+  name: aks-baseline
+  namespace: argocd
+values:
+  - ../ci/test-values.yaml
+tests:
+  - it: két AppProject jön létre (platform, product), az Argo CD namespace-ében
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: AppProject
+      - equal:
+          path: metadata.namespace
+          value: argocd
+      - equal:
+          path: metadata.name
+          value: platform
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: product
+        documentIndex: 1
+
+  - it: a projektek az első hullámban jönnek, és törlés ellen védettek
+    asserts:
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: "-2"
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-options"]
+          value: Prune=false
+
+  - it: a platform projekt cluster-szintű erőforrást is kezelhet, de az argocd namespace-be nem telepíthet
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.clusterResourceWhitelist
+          content:
+            group: "*"
+            kind: "*"
+      - contains:
+          path: spec.destinations
+          content:
+            server: https://kubernetes.default.svc
+            namespace: cert-manager
+      - notContains:
+          path: spec.destinations
+          content:
+            server: https://kubernetes.default.svc
+            namespace: argocd
+
+  - it: a product projekt nem kezelhet cluster-szintű erőforrást, és a platform namespace-eibe nem telepíthet
+    documentIndex: 1
+    asserts:
+      - notExists:
+          path: spec.clusterResourceWhitelist
+      - contains:
+          path: spec.destinations
+          content:
+            server: https://kubernetes.default.svc
+            namespace: "!argocd"
+      - contains:
+          path: spec.destinations
+          content:
+            server: https://kubernetes.default.svc
+            namespace: "!cert-manager"
+      - contains:
+          path: spec.destinations
+          content:
+            server: https://kubernetes.default.svc
+            namespace: "*"
+
+  - it: a fejlesztők joga a product projekt szerepkörében van, a megadott csoportokkal
+    documentIndex: 1
+    set:
+      projects.product.developerGroups:
+        - 11111111-1111-1111-1111-111111111111
+        - 22222222-2222-2222-2222-222222222222
+    asserts:
+      - equal:
+          path: spec.roles[0].name
+          value: developer
+      - equal:
+          path: spec.roles[0].groups
+          value:
+            - 11111111-1111-1111-1111-111111111111
+            - 22222222-2222-2222-2222-222222222222
+      - contains:
+          path: spec.roles[0].policies
+          content: p, proj:product:developer, applications, *, product/*, allow

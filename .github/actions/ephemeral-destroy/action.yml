@@ -1,0 +1,77 @@
+# Egy kérészéletű (pr<szám>) környezet lebontása és a workspace-ének törlése.
+# Közös a PR lezárásakor (ephemeral-env.yml) és az éjszakai takarításkor
+# (ephemeral-cleanup.yml) futó lebontásban. Feltétel: terraform-setup előtte.
+#
+# Ha a workspace nem létezik (pl. az éjszakai takarítás már lebontotta, vagy a
+# környezet sosem jött létre), nincs mit tenni: result = none.
+name: Kérészéletű környezet lebontása
+description: terraform destroy + workspace delete egy pr<szám> környezetre
+
+inputs:
+  env:
+    description: A környezet (= workspace) neve, pr<szám>
+    required: true
+
+outputs:
+  result:
+    description: "destroyed: lebontva; none: nem volt mit lebontani"
+    value: ${{ steps.check.outputs.exists == 'true' && 'destroyed' || 'none' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Név ellenőrzése (csak pr<szám> bontható így)
+      shell: bash
+      env:
+        ENV_NAME: ${{ inputs.env }}
+      run: |
+        if [[ ! "$ENV_NAME" =~ ^pr[0-9]+$ ]]; then
+          echo "::error::Csak kérészéletű (pr<szám>) környezet bontható le így: '$ENV_NAME'"
+          exit 1
+        fi
+
+    - name: Terraform init
+      shell: bash
+      working-directory: terraform
+      run: terraform init
+
+    - name: Létezik a workspace?
+      id: check
+      shell: bash
+      working-directory: terraform
+      env:
+        ENV_NAME: ${{ inputs.env }}
+      run: |
+        if terraform workspace list | tr -d ' *' | grep -qx "$ENV_NAME"; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "A(z) $ENV_NAME környezet nem létezik: nincs mit lebontani."
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Terraform destroy (${{ inputs.env }})
+      if: steps.check.outputs.exists == 'true'
+      shell: bash
+      working-directory: terraform
+      env:
+        ENV_NAME: ${{ inputs.env }}
+      run: |
+        terraform workspace select "$ENV_NAME"
+        # Ugyanazok a bemenetek, mint létrehozáskor (ephemeral-env.yml); a
+        # lejárat és a PR adatai lebontáskor nem számítanak, de kötelezők.
+        terraform destroy -auto-approve -lock-timeout=10m \
+          -var-file=environments/ephemeral/pr.tfvars \
+          -var="env_name=$ENV_NAME" \
+          -var="expires=$(date -u +%F)" \
+          -var="pull_request={number=${ENV_NAME#pr}}"
+
+    - name: Workspace törlése (${{ inputs.env }})
+      if: steps.check.outputs.exists == 'true'
+      shell: bash
+      working-directory: terraform
+      env:
+        ENV_NAME: ${{ inputs.env }}
+      run: |
+        terraform workspace select default
+        terraform workspace delete "$ENV_NAME"
+        echo "## A(z) $ENV_NAME környezet lebontva, a workspace-e törölve" >> "$GITHUB_STEP_SUMMARY"

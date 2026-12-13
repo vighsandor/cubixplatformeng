@@ -1,6 +1,7 @@
 # A csomagba nem kerülő fájlok
 .git/
 ci/
+tests/
 .DS_Store
 *.swp
 *.tmp

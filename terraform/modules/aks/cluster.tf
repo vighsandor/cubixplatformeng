@@ -1,6 +1,7 @@
 # -----------------------------------------------------------------------------
-# AKS building block: resource group, saját VNet, a cluster identitása és a
-# cluster (Entra ID + Azure RBAC, helyi fiókok nélkül, workload identityvel).
+# AKS building block: a resource group és a cluster (Entra ID + Azure RBAC,
+# helyi fiókok nélkül, workload identityvel). A hálózat (network.tf), a
+# cluster identitása (identity.tf) és a jogok (rbac.tf) külön fájlban vannak.
 # Bármely projekt felhasználhatja, amelynek AKS kell: a DNS, az Argo CD és a
 # platformkomponensek külön modulokban vannak.
 # -----------------------------------------------------------------------------
@@ -10,41 +11,6 @@ resource "azurerm_resource_group" "aks" {
   location = var.location
   tags     = var.tags
 }
-
-# --- Hálózat: saját VNet és alhálózat a node-oknak ------------------------------
-
-resource "azurerm_virtual_network" "aks" {
-  name                = "${var.resource_basename}-network"
-  resource_group_name = azurerm_resource_group.aks.name
-  location            = azurerm_resource_group.aks.location
-  address_space       = [var.vnet_address_space]
-  tags                = var.tags
-}
-
-resource "azurerm_subnet" "aks_nodes" {
-  name                 = "${var.resource_basename}-aks-nodes"
-  resource_group_name  = azurerm_resource_group.aks.name
-  virtual_network_name = azurerm_virtual_network.aks.name
-  address_prefixes     = [var.node_subnet_prefix]
-}
-
-# A cluster (control plane) identitása. Saját VNet mellett előre kell
-# létrehozni, hogy a cluster előtt jogot kaphasson az alhálózaton.
-resource "azurerm_user_assigned_identity" "aks" {
-  name                = "${var.resource_basename}-aks"
-  resource_group_name = azurerm_resource_group.aks.name
-  location            = azurerm_resource_group.aks.location
-  tags                = var.tags
-}
-
-resource "azurerm_role_assignment" "aks_subnet_network_contributor" {
-  scope                = azurerm_subnet.aks_nodes.id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_user_assigned_identity.aks.principal_id
-  principal_type       = "ServicePrincipal"
-}
-
-# --- A cluster ------------------------------------------------------------------
 
 resource "azurerm_kubernetes_cluster" "aks" {
   name                = var.resource_basename

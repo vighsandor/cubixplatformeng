@@ -7,9 +7,9 @@ description: >-
   External DNS).
 type: application
 # A chart verziója (SemVer): minden változtatásnál növelem
-version: 0.1.0
+version: 0.2.0
 # Az a baseline-állapot, amelyet a chart leír (a kurzus hete szerint)
-appVersion: "week7-baseline"
+appVersion: "week8-ephemeral-envs"
 keywords:
   - aks
   - argocd

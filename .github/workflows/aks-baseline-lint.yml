@@ -1,5 +1,7 @@
 # Az aks-baseline Helm chart ellenőrzése (charts/aks-baseline), ha a chart változik:
 #  - helm lint (a values.schema.json-nal együtt) a teszt-bemenettel,
+#  - helm unittest: a tests/*_test.yaml esetei (erőforrásonként és a bemenet-
+#    ellenőrzésre: mit kell renderelnie, és mit kell elutasítania),
 #  - helm template: renderelhető-e,
 #  - negatív teszt: kötelező paraméter nélkül a renderelésnek el kell buknia.
 name: aks-baseline chart
@@ -32,6 +34,13 @@ jobs:
 
       - name: helm lint
         run: helm lint . --strict -f ci/test-values.yaml
+
+      - name: helm unittest
+        env:
+          HELM_UNITTEST_VERSION: v1.0.3
+        run: |
+          helm plugin install https://github.com/helm-unittest/helm-unittest.git --version "$HELM_UNITTEST_VERSION"
+          helm unittest . --color
 
       - name: helm template
         run: |
