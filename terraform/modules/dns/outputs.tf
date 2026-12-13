@@ -1,28 +1,18 @@
 # -----------------------------------------------------------------------------
-# A DNS modul kimenetei
+# A DNS modul kimenetei: egész objektumok (lásd az aks modul outputs.tf-jét)
 # -----------------------------------------------------------------------------
 
-output "zone_name" {
-  description = "A környezet DNS-zónája (pl. project-x.sbx.vighsandor.az.cubix-pe.hu)."
-  value       = azurerm_dns_zone.env.name
+output "zone" {
+  description = "A környezet DNS-zónája (azurerm_dns_zone), pl. zone.name = project-x.sbx.vighsandor.az.cubix-pe.hu."
+  value       = azurerm_dns_zone.env
 }
 
-output "zone_id" {
-  description = "A DNS-zóna Azure-azonosítója."
-  value       = azurerm_dns_zone.env.id
-}
-
-output "resource_group_name" {
+output "resource_group" {
   description = "A DNS-zóna resource groupja."
-  value       = azurerm_resource_group.dns.name
+  value       = azurerm_resource_group.dns
 }
 
-output "external_dns_client_id" {
-  description = "Az External DNS managed identityjének client ID-ja (a service account annotációjába)."
-  value       = azurerm_user_assigned_identity.external_dns.client_id
-}
-
-output "external_dns_identity_name" {
-  description = "Az External DNS managed identityjének neve."
-  value       = azurerm_user_assigned_identity.external_dns.name
+output "external_dns_identity" {
+  description = "Az External DNS managed identityje (client_id: a service account annotációjába)."
+  value       = azurerm_user_assigned_identity.external_dns
 }

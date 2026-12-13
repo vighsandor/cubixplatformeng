@@ -1,15 +1,11 @@
 # -----------------------------------------------------------------------------
-# Az aks-baseline modul kimenetei
+# Az aks-baseline modul kimenetei: egész objektumok (lásd az aks modul
+# outputs.tf-jét)
 # -----------------------------------------------------------------------------
 
-output "repository_name" {
-  description = "A környezet Argo CD-repója (ide tehetik a fejlesztőcsapatok az alkalmazásaikat)."
-  value       = github_repository.argocd_resources.name
-}
-
-output "repository_html_url" {
-  description = "A környezet Argo CD-repójának webcíme."
-  value       = github_repository.argocd_resources.html_url
+output "repository" {
+  description = "A környezet Argo CD-repója (github_repository): ide tehetik a fejlesztőcsapatok az alkalmazásaikat."
+  value       = github_repository.argocd_resources
 }
 
 output "apps_dir" {
@@ -18,6 +14,10 @@ output "apps_dir" {
 }
 
 output "chart" {
-  description = "A telepített aks-baseline chart forrása és verziója."
-  value       = "${var.chart_repo_url} @ ${var.chart_revision}"
+  description = "A telepített aks-baseline chart forrása."
+  value = {
+    repo_url = var.chart_repo_url
+    path     = var.chart_path
+    revision = var.chart_revision
+  }
 }

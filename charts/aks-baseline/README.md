@@ -65,7 +65,7 @@ Csak az a paraméter, ami környezetenként tényleg más. Minden más **konvenc
 
 **Konvenció, nem paraméter:** hogy a baseline-ban mi van (Traefik, cert-manager, External DNS – ki sem kapcsolható, mert ez a platform dolga, nem a felhasználóé), a komponensek namespace-ei (`ingress-controller`, `cert-manager`, `external-dns`), a chartok verziói, a `traefik` IngressClass, a `letsencrypt` ClusterIssuer és a HTTP-01 ellenőrzés, a HTTP → HTTPS átirányítás, az External DNS service accountja (`external-dns`, a federated credential erre szól), az újrapróbálási szabály.
 
-**Ami tilos, az tilos:** a `values.schema.json` ellenőrzi a bemenetet (kötelező mezők, UUID-, e-mail- és DNS-formátum, ismeretlen kulcs nem lehet), a product-namespace-ek között nem szerepelhet platform-namespace (`argocd`, `kube-system`, `cert-manager` …). Hibás bemenettel a chart nem renderelődik, az Argo CD pedig hibát jelez, mielőtt bármi a clusterbe kerülne.
+**Ami tilos, az tilos:** a `values.schema.json` ellenőrzi a bemenetet: kötelező mezők, ismeretlen kulcs nem lehet, és a product-namespace-ek között nem szerepelhet platform-namespace (`argocd`, `kube-system`, `cert-manager` …). A szabványos formátumokat a JSON Schema `format` kulcsszava ellenőrzi (`uuid`, `email`, `hostname`): ezek a ritkább, de érvényes eseteket is ismerik, amelyeket egy kézzel írt reguláris kifejezés kihagyna. Mintát (`pattern`) csak ott használok, ahol nincs szabványos formátum (Kubernetes-namespace-név, TXT-tulajdonos). Minden szabály ott van leírva, ahol használom (nincs külön `definitions`): a séma így egy helyen olvasható. Hibás bemenettel a chart nem renderelődik, az Argo CD pedig hibát jelez, mielőtt bármi a clusterbe kerülne.
 
 ## Szinkronizálási sorrend
 
@@ -81,9 +81,20 @@ Csak az a paraméter, ami környezetenként tényleg más. Minden más **konvenc
 ```bash
 cd charts/aks-baseline
 helm lint . --strict -f ci/test-values.yaml
+helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.0.3   # egyszer
+helm unittest .
 helm template aks-baseline . --namespace argocd -f ci/test-values.yaml
 ```
 
-A `.github/workflows/aks-baseline-lint.yml` (a repó gyökerében) a chart minden változásánál lefuttatja a lintet, a renderelést és egy negatív tesztet (üres bemenettel a chartnak el kell utasítania a renderelést).
+**Egységtesztek (helm unittest, `tests/*_test.yaml`):** erőforrásonként és összefüggéseikben ellenőrzik a chartot, a kézi próba helyett.
 
-**Változtatás:** pull request (a `Chart.yaml` `version` mezőjét emelem). Egy környezet egy korábbi állapotra rögzíthető a Terraform `aks_baseline_revision` változójával (pl. `week7-baseline` tag).
+| Fájl | Mit ellenőriz |
+|---|---|
+| `argocd-projects_test.yaml` | két projekt az `argocd` namespace-ben, hullám és törlésvédelem; a platform projekt cluster-szintű jogai; a product projekt tiltásai (platform-namespace-ek, cluster-szintű erőforrás) és a fejlesztői szerepkör a megadott csoportokkal |
+| `product-namespaces_test.yaml` | namespace-enként egy `Namespace`, címke, hullám, `Delete=false`; üres listánál semmi |
+| `applications_test.yaml` | a három Application közös szabályai (platform projekt, finalizer, AutoSync, `CreateNamespace`); a Traefik HTTPS-átirányítása; a ClusterIssuer mint második forrás a 100-as hullámban; staging és production ACME-végpont; az External DNS workload identityje és `azure.json`-ja |
+| `values-schema_test.yaml` | a séma elutasítja: nem UUID csoportot, üres csoportlistát, platform-namespace-t és érvénytelen nevet product-namespace-ként, rossz e-mailt és Let's Encrypt-környezetet, nem hosztnév zónát, nem UUID Azure-azonosítót, ismeretlen kulcsot |
+
+A `.github/workflows/aks-baseline-lint.yml` (a repó gyökerében) a chart minden változásánál lefuttatja a lintet, az egységteszteket, a renderelést és egy negatív tesztet (üres bemenettel a chartnak el kell utasítania a renderelést).
+
+**Változtatás:** pull request (a `Chart.yaml` `version` mezőjét emelem). A pull request kérészéletű környezete pontosan a PR commitjának chartját telepíti (`aks_baseline_revision` = a PR head commitja), így a chart változása élő clusteren is kipróbálható a merge előtt. Egy stabil környezet egy korábbi állapotra rögzíthető ugyanezzel a változóval (pl. `week7-baseline` tag).

@@ -1,0 +1,191 @@
+# =============================================================================
+# Kérészéletű környezet pull requestenként: pr<a PR száma>
+#
+#   PR megnyitása / újranyitása / új commit  ->  a pr<szám> környezet
+#       létrehozása vagy frissítése (terraform apply, workspace: pr<szám>)
+#   PR lezárása (merge-dzsel vagy anélkül)   ->  lebontás + a workspace törlése
+#   minden este                              ->  ephemeral-cleanup.yml: minden
+#       pr<szám> környezet lebontása; a PR következő commitja újra létrehozza
+#
+# A környezet ugyanabból a kódból és modulokból épül, mint a stabil
+# környezetek; a közös bemenete: terraform/environments/ephemeral/pr.tfvars,
+# a többit (név, lejárat, PR adatai, a chart verziója) ez a workflow adja.
+# Nincs külön plan és jóváhagyás: a környezet a PR-é, más nem használja.
+# A folyamat a PR-ben követhető: minden futás hozzászól a PR-hez.
+# =============================================================================
+name: Ephemeral environment
+run-name: >-
+  pr${{ github.event.pull_request.number }}:
+  ${{ github.event.action == 'closed' && 'lebontás' || 'létrehozás / frissítés' }}
+  (${{ github.event.action }})
+
+on:
+  pull_request:
+    branches: [platformeng-w3]
+    # Szándékosan nincs paths szűrő: a lezárás (closed) eseményének minden
+    # PR-nél el kell jutnia ide, különben a környezet a lebontás nélkül maradna
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  id-token: write # OIDC token az Azure-bejelentkezéshez
+  contents: read
+  pull-requests: write # hozzászólás a PR-hez
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # A github provider tokenje (a környezet Argo CD-repója)
+  GITHUB_TOKEN: ${{ secrets.TERRAFORM_GITHUB_TOKEN }}
+  ENV_NAME: pr${{ github.event.pull_request.number }}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+# Egy környezeten egyszerre egy Terraform-futás (ugyanez a csoport az éjszakai
+# takarításban is); a futó apply-t nem szakítjuk meg, a következő megvárja.
+concurrency:
+  group: terraform-apply-pr${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: terraform
+
+jobs:
+  apply:
+    name: Környezet létrehozása (pr${{ github.event.pull_request.number }})
+    # Forkból érkező PR nem kap Azure-hozzáférést
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hozzászólás a PR-hez (indul)
+        working-directory: .
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body "**\`$ENV_NAME\`**: a környezet létrehozása / frissítése elindult (commit \`${HEAD_SHA:0:7}\`). [Futás]($RUN_URL)"
+
+      # A PR commitja: a Terraform-kód és a chart is ebből a commitból jön
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: ./.github/actions/terraform-setup
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Terraform init
+        run: terraform init
+
+      - name: Terraform workspace (pr${{ github.event.pull_request.number }})
+        run: terraform workspace select -or-create "$ENV_NAME"
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform apply (pr${{ github.event.pull_request.number }})
+        env:
+          # A PR adatai: címke (pull_request = #<szám>) és az igénylés része
+          TF_VAR_pull_request: >-
+            {"number": ${{ github.event.pull_request.number }},
+            "url": "${{ github.event.pull_request.html_url }}",
+            "author": "${{ github.event.pull_request.user.login }}"}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # lejárat: holnap (az éjszakai takarítás ennél előbb lebontja)
+          terraform apply -auto-approve -lock-timeout=10m \
+            -var-file=environments/ephemeral/pr.tfvars \
+            -var="env_name=$ENV_NAME" \
+            -var="expires=$(date -u -d tomorrow +%F)" \
+            -var="aks_baseline_revision=$HEAD_SHA"
+
+      - name: Kimenetek
+        id: out
+        run: |
+          {
+            echo "## Terraform apply – $ENV_NAME"
+            echo '```'
+            terraform output
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          terraform output -json > "$RUNNER_TEMP/outputs.json"
+
+      - name: Hozzászólás a PR-hez (eredmény)
+        if: always()
+        working-directory: .
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [[ "$JOB_STATUS" == "success" ]]; then
+            o="$RUNNER_TEMP/outputs.json"
+            {
+              echo "**\`$ENV_NAME\`**: a környezet elkészült. [Futás]($RUN_URL)"
+              echo
+              echo "| | |"
+              echo "|---|---|"
+              echo "| Demóalkalmazás | $(jq -r '.demo_url.value // "-"' "$o") |"
+              echo "| Argo CD | $(jq -r '.argocd_url.value' "$o") |"
+              echo "| Argo CD-repó | $(jq -r '.argocd_resources_repo.value' "$o") |"
+              echo "| aks-baseline chart | \`$(jq -r '.aks_baseline_chart.value' "$o")\` |"
+              echo "| Lebontás | a PR lezárásakor, és minden este 20:07-kor (éjszakai takarítás) |"
+              echo
+              echo "Csatlakozás:"
+              echo '```bash'
+              jq -r '.connect_commands.value' "$o" | sed '/^$/d'
+              echo '```'
+            } > "$RUNNER_TEMP/comment.md"
+          else
+            echo "**\`$ENV_NAME\`**: a környezet létrehozása NEM sikerült ($JOB_STATUS). [Futás]($RUN_URL)" > "$RUNNER_TEMP/comment.md"
+          fi
+          gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/comment.md"
+
+  destroy:
+    name: Környezet lebontása (pr${{ github.event.pull_request.number }})
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # Ugyanabból a commitból bontom le, amelyikből utoljára felépült
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: ./.github/actions/terraform-setup
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: destroy
+        uses: ./.github/actions/ephemeral-destroy
+        with:
+          env: pr${{ github.event.pull_request.number }}
+
+      - name: Hozzászólás a PR-hez
+        if: always()
+        working-directory: .
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ job.status }}
+          RESULT: ${{ steps.destroy.outputs.result }}
+          MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          how=$([[ "$MERGED" == "true" ]] && echo "merge után" || echo "merge nélkül")
+          if [[ "$JOB_STATUS" != "success" ]]; then
+            msg="a PR lezárult ($how), de a lebontás NEM sikerült ($JOB_STATUS): az éjszakai takarítás újrapróbálja."
+          elif [[ "$RESULT" == "destroyed" ]]; then
+            msg="a PR lezárult ($how): a környezet lebontva, a workspace-e törölve."
+          else
+            msg="a PR lezárult ($how): nem volt mit lebontani (a környezet már nem létezett, pl. az éjszakai takarítás lebontotta)."
+          fi
+          gh pr comment "$PR_NUMBER" --body "**\`$ENV_NAME\`**: $msg [Futás]($RUN_URL)"

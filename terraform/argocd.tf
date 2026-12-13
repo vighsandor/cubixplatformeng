@@ -12,9 +12,9 @@ module "argocd" {
   source = "./modules/argocd"
 
   resource_basename = local.resource_basename
-  hostname          = "argocd.${module.dns.zone_name}"
+  hostname          = "argocd.${module.dns.zone.name}"
   tenant_id         = data.azurerm_client_config.current.tenant_id
-  oidc_issuer_url   = module.aks.oidc_issuer_url
+  oidc_issuer_url   = module.aks.cluster.oidc_issuer_url
   admin_enabled     = var.argocd_admin_enabled
 
   # Az Entra ID-alkalmazás tulajdonosai: a platformadminok és a pipeline

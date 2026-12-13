@@ -1,0 +1,80 @@
+# A bemenet ellenőrzése (values.schema.json): ami tilos, az tilos
+suite: Bemenet-ellenőrzés (values.schema.json)
+templates:
+  - templates/argocd-projects.yaml
+release:
+  name: aks-baseline
+  namespace: argocd
+values:
+  - ../ci/test-values.yaml
+tests:
+  - it: érvényes bemenettel renderelődik
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: a fejlesztők csoportja csak UUID lehet (format uuid)
+    set:
+      projects.product.developerGroups:
+        - nem-uuid
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: legalább egy fejlesztői csoport kötelező
+    set:
+      projects.product.developerGroups: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: platform-namespace nem lehet product-namespace
+    set:
+      projects.product.namespaces:
+        - cert-manager
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: a namespace-név Kubernetes-név kell legyen
+    set:
+      projects.product.namespaces:
+        - Nagy_Betu
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: a Let's Encrypt kapcsolattartó csak e-mail-cím lehet (format email)
+    set:
+      apps.certManager.letsencryptContactEmail: nem-email-cim
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: a Let's Encrypt környezete csak staging vagy production lehet
+    set:
+      apps.certManager.letsencryptEnvironment: teszt
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: az External DNS zónája csak hosztnév lehet (format hostname)
+    set:
+      apps.externalDns.domainFilters:
+        - "nem jó zóna"
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: az Azure-azonosítók csak UUID-k lehetnek
+    set:
+      apps.externalDns.azure.workloadIdentityClientId: "123"
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"
+
+  - it: ismeretlen kulcs nem lehet (pl. a Traefik ki-be kapcsolása nem paraméter)
+    set:
+      apps.traefik.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "values don't meet the specifications of the schema"

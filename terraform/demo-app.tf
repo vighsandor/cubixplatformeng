@@ -30,7 +30,7 @@ locals {
     kind       = "Application"
     metadata = {
       name        = "colors"
-      namespace   = module.argocd.namespace
+      namespace   = module.argocd.release.namespace
       finalizers  = ["resources-finalizer.argocd.argoproj.io"]
       annotations = { "argocd.argoproj.io/sync-wave" = "0" }
     }
@@ -48,7 +48,7 @@ locals {
           valuesObject = merge(
             {
               ingress = {
-                host        = "colors.${module.dns.zone_name}"
+                host        = "colors.${module.dns.zone.name}"
                 annotations = { "cert-manager.io/cluster-issuer" = "letsencrypt" }
               }
             },
@@ -70,7 +70,7 @@ locals {
 resource "github_repository_file" "colors" {
   count = var.demo_app_enabled ? 1 : 0
 
-  repository          = module.aks_baseline.repository_name
+  repository          = module.aks_baseline.repository.name
   branch              = "main"
   file                = "${module.aks_baseline.apps_dir}/colors.yaml"
   content             = yamlencode(local.colors_application)

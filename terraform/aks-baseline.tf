@@ -21,7 +21,7 @@ variable "aks_baseline_path" {
 }
 
 variable "aks_baseline_revision" {
-  description = "A chart verziója: ág vagy tag. Alapból a fő ág, mert a chart ebben a repóban, ugyanazzal a PR-folyamattal változik, mint a Terraform-kód."
+  description = "A chart verziója: ág, tag vagy commit. Alapból a fő ág, mert a chart ebben a repóban, ugyanazzal a PR-folyamattal változik, mint a Terraform-kód; a pull request környezete a PR commitját kapja (ephemeral-env.yml)."
   type        = string
   default     = "platformeng-w3"
 }
@@ -49,7 +49,7 @@ module "aks_baseline" {
   source = "./modules/aks-baseline"
 
   resource_basename = local.resource_basename
-  argocd_namespace  = module.argocd.namespace
+  argocd_namespace  = module.argocd.release.namespace
   chart_repo_url    = var.aks_baseline_repo_url
   chart_path        = var.aks_baseline_path
   chart_revision    = var.aks_baseline_revision
@@ -69,13 +69,13 @@ module "aks_baseline" {
         letsencryptEnvironment  = local.letsencrypt_environment
       }
       externalDns = {
-        txtOwnerId    = replace(module.dns.zone_name, ".", "-")
-        domainFilters = [module.dns.zone_name]
+        txtOwnerId    = replace(module.dns.zone.name, ".", "-")
+        domainFilters = [module.dns.zone.name]
         azure = {
           tenantId                 = data.azurerm_client_config.current.tenant_id
           subscriptionId           = data.azurerm_client_config.current.subscription_id
-          dnsResourceGroupName     = module.dns.resource_group_name
-          workloadIdentityClientId = module.dns.external_dns_client_id
+          dnsResourceGroupName     = module.dns.resource_group.name
+          workloadIdentityClientId = module.dns.external_dns_identity.client_id
         }
       }
     }

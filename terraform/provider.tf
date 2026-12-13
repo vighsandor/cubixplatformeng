@@ -58,8 +58,8 @@ provider "azuread" {
 # felhasználómmal, a pipeline-ban a github-repos managed identityvel.
 provider "helm" {
   kubernetes = {
-    host                   = module.aks.host
-    cluster_ca_certificate = base64decode(module.aks.cluster_ca_certificate)
+    host                   = module.aks.cluster.kube_config[0].host
+    cluster_ca_certificate = base64decode(module.aks.cluster.kube_config[0].cluster_ca_certificate)
     exec = {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "kubelogin"

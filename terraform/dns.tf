@@ -27,6 +27,6 @@ module "dns" {
 
   # Az External DNS identitása a cluster resource groupjába kerül, és a
   # cluster OIDC-kibocsátóját fogadja el
-  external_dns_identity_resource_group_name = module.aks.resource_group_name
-  oidc_issuer_url                           = module.aks.oidc_issuer_url
+  external_dns_identity_resource_group_name = module.aks.resource_group.name
+  oidc_issuer_url                           = module.aks.cluster.oidc_issuer_url
 }

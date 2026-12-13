@@ -64,14 +64,14 @@ variable "request" {
 locals {
   resource_basename = "${var.project_name}-${var.env_name}"
 
-  common_tags = {
+  common_tags = merge({
     project     = var.project_name
     environment = var.env_name
     owner       = var.owner
     expires     = var.expires
     team        = var.request.team
     managed_by  = "terraform"
-  }
+  }, local.ephemeral_tags) # kérészéletű környezetnél: lifecycle, pull_request (ephemeral.tf)
 }
 
 data "azurerm_client_config" "current" {}
@@ -86,6 +86,13 @@ resource "terraform_data" "workspace_guard" {
       condition     = terraform.workspace == var.env_name
       error_message = "A workspace (${terraform.workspace}) nem egyezik a környezettel (${var.env_name}). Futtasd: terraform workspace select -or-create ${var.env_name}"
     }
+    # Névkonvenció (ephemeral.tf): a pr<szám> név a pull request kérészéletű
+    # környezetéé. Ha egy stabil környezet ilyen nevet kapna, az éjszakai
+    # takarítás lebontaná; ha egy PR-környezet mást, a takarítás nem találná meg.
+    precondition {
+      condition     = local.ephemeral ? var.env_name == "pr${var.pull_request.number}" : !can(regex("^pr[0-9]+$", var.env_name))
+      error_message = "Névkonvenció: a pull request környezete pr<szám> (most: ${var.env_name}); stabil környezet neve nem lehet pr<szám>."
+    }
   }
 }
 
@@ -96,7 +103,10 @@ resource "terraform_data" "request" {
     project = var.project_name
     env     = var.env_name
     expires = var.expires
-  })
+    }, local.ephemeral ? {
+    # kérészéletű környezetnél a pull request is az igénylés része
+    pull_request = "#${var.pull_request.number} ${var.pull_request.url} (${var.pull_request.author})"
+  } : {})
 
   lifecycle {
     precondition {
