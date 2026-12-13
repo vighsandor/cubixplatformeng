@@ -41,4 +41,4 @@ readers = {
 }
 
 # A colors demóalkalmazás színe a PR-környezetekben
-demo_app_color = "green"
+demo_app_color = "orange"
