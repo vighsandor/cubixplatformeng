@@ -39,3 +39,6 @@ developers = {
 readers = {
   vighsandor = "platformengineer_vighsandor.hu#EXT#@platformengineervighsandor.onmicrosoft.com"
 }
+
+# A colors demóalkalmazás színe a PR-környezetekben
+demo_app_color = "green"
